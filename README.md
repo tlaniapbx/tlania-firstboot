@@ -6,22 +6,54 @@
  |___|___/___/\__,_|_.__/ \___|_|
 ```
 
-Issabel is an open source distribution and GUI for Unified Communications systems forked from Elastix&copy;
+Issabel es una distribución y una interfaz gráfica de código abierto para sistemas de comunicaciones unificadas, derivada de Elastix&copy;.
 
-It uses the [Asterisk©](http://www.asterisk.org/ "Asterisk Home Page") open source PBX software as its core.
+Usa como núcleo el software de PBX de código abierto [Asterisk©](http://www.asterisk.org/ "Página de Asterisk").
 
 First Boot
 ----
 
-This module contains (or should contain) utilities and configurations that
-cannot be prepared at install time from the ISO image, and are therefore
-delayed until the first boot of the newly installed system. 
+Este módulo contiene utilidades y configuraciones que no se pueden preparar al instalar desde
+la imagen ISO, y por eso se aplican en el primer arranque del sistema recién instalado.
 
-
-License
+Modernización (este fork)
 ----
 
-GPLv2 or Later
+Este fork ([tlaniapbx/firstboot](https://github.com/tlaniapbx/firstboot)) es parte del port
+de Issabel a AlmaLinux 10, PHP 8.5 y MariaDB 11.8 (ver
+[tlaniapbx/framework](https://github.com/tlaniapbx/framework)). La rama `main` contiene el
+trabajo; `master` es una copia sin cambios del original.
+
+**Cambios respecto del original:** el spec RPM se instala en EL10.
+
+- Las versiones 11.x de MariaDB (por ejemplo `mariadb11.8` en EL10) no proveen los nombres
+  `mariadb` ni `mariadb-server`, así que el spec pide `/usr/bin/mysql` y
+  `(mariadb-server or mariadb-server-any)`.
+- Las dependencias de archivo `/bin/cp` se reemplazan por `coreutils`: con usrmerge, dnf no
+  puede resolver `/bin/cp`.
+
+**Configuración sin interacción:** además del diálogo interactivo del primer arranque en tty2,
+las contraseñas se pueden fijar sin terminal:
+
+```bash
+issabel-admin-passwords --cli init '<contraseña-root-de-mariadb>' '<contraseña-admin>'
+```
+
+Las contraseñas solo pueden tener letras, números, espacios y `.@=_!-`.
+
+**Problemas conocidos** (sin cambios respecto del original):
+
+- `issabel-admin-passwords` actualiza `asterisk.ampusers` (de issabelPBX) antes que el
+  `acl.db` de la interfaz web, y se detiene en el primer error. Por eso, sin issabelPBX
+  instalado no fija la contraseña del administrador web.
+- Termina con código 0 aunque imprima `FATAL`.
+- `check_mysql_running()` intenta iniciar MariaDB solo cuando ya está corriendo: la condición
+  está invertida.
+
+Licencia
+----
+
+GPLv2 o posterior. Texto oficial del aviso de licencia:
 
 >This program is free software; you can redistribute it and/or
 >modify it under the terms of the GNU General Public License
