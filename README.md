@@ -31,6 +31,9 @@ trabajo; `master` es una copia sin cambios del original.
   `(mariadb-server or mariadb-server-any)`.
 - Las dependencias de archivo `/bin/cp` se reemplazan por `coreutils`: con usrmerge, dnf no
   puede resolver `/bin/cp`.
+- `issabel-admin-passwords` aplica el modo `0644` a la base de SASL en la ruta que usa EL10,
+  `/etc/sasl2/sasldb2`. Antes buscaba `/etc/sasldb2`, que en EL10 no existe: el `chmod`
+  fallaba con un aviso de PHP en cada ejecución y la base quedaba en `0600`.
 
 **Configuración sin interacción:** además del diálogo interactivo del primer arranque en tty2,
 las contraseñas se pueden fijar sin terminal:
@@ -49,6 +52,9 @@ Las contraseñas solo pueden tener letras, números, espacios y `.@=_!-`.
 - Termina con código 0 aunque imprima `FATAL`.
 - `check_mysql_running()` intenta iniciar MariaDB solo cuando ya está corriendo: la condición
   está invertida.
+- La base de SASL queda en `0644`, legible para cualquier usuario local, y guarda la contraseña
+  del usuario `cyrus`. Es el modo que Issabel siempre usó; conviene restringirlo (por ejemplo,
+  `0640` con el grupo del servicio de correo) cuando se porte el módulo de correo.
 
 Licencia
 ----
