@@ -34,6 +34,16 @@ trabajo; `master` es una copia sin cambios del original.
 - `issabel-admin-passwords` aplica el modo `0644` a la base de SASL en la ruta que usa EL10,
   `/etc/sasl2/sasldb2`. Antes buscaba `/etc/sasldb2`, que en EL10 no existe: el `chmod`
   fallaba con un aviso de PHP en cada ejecución y la base quedaba en `0600`.
+- Al cambiar la contraseña de AMI, `issabel-admin-passwords` escribe `manager.conf`, recarga
+  el manager de Asterisk y recién después regenera issabelPBX (`module_admin reload`,
+  `retrieve_conf`). Antes regeneraba primero, con la contraseña nueva en la base y la vieja en
+  Asterisk: el primer arranque dejaba unos 30 segundos de fallos de login de AMI, errores
+  `FATAL` de `retrieve_conf` y la notificación `RCONFFAIL`.
+- La contraseña de AMI se escribe en `manager.conf` con PHP, sin pasar por `sed` en un shell
+  (que fallaba con `/`, `&` o comillas y permitía inyectar comandos).
+- Termina con código distinto de 0 cuando la actualización de contraseñas imprime `FATAL`.
+- `check_mysql_running()` inicia MariaDB solo cuando no está corriendo (con `systemctl`); la
+  condición estaba invertida.
 
 **Configuración sin interacción:** además del diálogo interactivo del primer arranque en tty2,
 las contraseñas se pueden fijar sin terminal:
@@ -49,9 +59,6 @@ Las contraseñas solo pueden tener letras, números, espacios y `.@=_!-`.
 - `issabel-admin-passwords` actualiza `asterisk.ampusers` (de issabelPBX) antes que el
   `acl.db` de la interfaz web, y se detiene en el primer error. Por eso, sin issabelPBX
   instalado no fija la contraseña del administrador web.
-- Termina con código 0 aunque imprima `FATAL`.
-- `check_mysql_running()` intenta iniciar MariaDB solo cuando ya está corriendo: la condición
-  está invertida.
 - La base de SASL queda en `0644`, legible para cualquier usuario local, y guarda la contraseña
   del usuario `cyrus`. Es el modo que Issabel siempre usó; conviene restringirlo (por ejemplo,
   `0640` con el grupo del servicio de correo) cuando se porte el módulo de correo.
