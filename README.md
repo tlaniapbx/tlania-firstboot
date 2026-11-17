@@ -44,6 +44,15 @@ trabajo; `master` es una copia sin cambios del original.
 - Termina con código distinto de 0 cuando la actualización de contraseñas imprime `FATAL`.
 - `check_mysql_running()` inicia MariaDB solo cuando no está corriendo (con `systemctl`); la
   condición estaba invertida.
+- El cliente SQL es `mariadb` (con `mysql` como respaldo: en MariaDB 11.8 es un alias
+  obsoleto); la contraseña de root viaja solo en `MYSQL_PWD` del proceso hijo, nunca en argv.
+- `manager.conf`, `amportal.conf`, los demás `/etc/asterisk/*.conf` y `/etc/issabel.conf` se
+  escriben de forma atómica (archivo temporal en el mismo directorio y `rename`), conservando
+  modo y dueño; `/etc/issabel.conf` queda siempre en 0600 `asterisk:asterisk`. Si una
+  escritura falla, el comando termina con error en lugar de dejar la BD y los archivos
+  desalineados.
+- `--cli` imprime texto plano en lugar de abrir cuadros de `dialog`.
+- Prueba: `php tests/admin_passwords_test.php`.
 
 **Configuración sin interacción:** además del diálogo interactivo del primer arranque en tty2,
 las contraseñas se pueden fijar sin terminal:
