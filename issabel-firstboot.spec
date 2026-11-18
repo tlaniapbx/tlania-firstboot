@@ -7,7 +7,7 @@
 Summary: Issabel First Boot Setup
 Name:    issabel-firstboot
 Version: 5.0.0
-Release: 2 
+Release: 3
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -173,3 +173,6 @@ rm -rf $RPM_BUILD_ROOT
 %attr(755, root, root) /usr/local/sbin/generate_self_signed.sh
 
 %changelog
+* Wed Nov 18 2026 Issabel modernization <noreply@issabel.invalid> - 5.0.0-3
+- issabel-admin-passwords reads /tmp/ipbx.lang only when it is a root-owned
+  regular file nobody else can write.
