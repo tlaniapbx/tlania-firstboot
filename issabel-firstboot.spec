@@ -7,7 +7,7 @@
 Summary: Issabel First Boot Setup
 Name:    issabel-firstboot
 Version: 5.0.0
-Release: 5
+Release: 6
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -65,21 +65,23 @@ if [ -d /etc/systemd ] ; then
     cat > /usr/lib/systemd/system/issabel-firstboot.service <<'ISSABELFIRSTBOOT'
 [Unit]
 Description=issabel-firstboot.service
-After=getty@tty2.service
+# The dialogs run on tty1 before its login prompt (like initial-setup). A
+# "chvt 2" made logind start a getty on tty2 whose vhangup killed this
+# service with SIGHUP before any dialog showed.
 After=mariadb.service
 After=asterisk.service
+Before=getty@tty1.service
 
 [Service]
 Type=oneshot
-ExecStart=/bin/bash -c "dmesg -D && chvt 2 && /usr/bin/issabel-admin-passwords --init && chvt 1 && dmesg -E"
-#ExecStartPre=-/bin/bash -c "chvt 2 && /usr/src/geoip_install.sh && chvt 1"
+ExecStart=/bin/bash -c "dmesg -D; /usr/bin/issabel-admin-passwords --init; rc=$?; dmesg -E; exit $rc"
 ExecReload=/bin/kill -HUP $MAINPID
 RemainAfterExit=no
 WorkingDirectory=/
 Environment=TERM=linux
 StandardInput=tty
 StandardOutput=tty
-TTYPath=/dev/tty2
+TTYPath=/dev/tty1
 TTYReset=yes
 TTYVHangup=yes
 
@@ -173,6 +175,11 @@ rm -rf $RPM_BUILD_ROOT
 %attr(755, root, root) /usr/local/sbin/generate_self_signed.sh
 
 %changelog
+* Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-6
+- issabel-firstboot.service shows its dialogs on tty1 before the login
+  prompt; "chvt 2" made logind spawn a getty on tty2 whose vhangup killed
+  the service (SIGHUP) before any password dialog appeared.
+
 * Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-5
 - issabel-admin-passwords --cli init|change reads the passwords from
   ISSABEL_MARIADB_PASSWORD / ISSABEL_ADMIN_PASSWORD when they are not given
