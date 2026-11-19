@@ -7,7 +7,7 @@
 Summary: Issabel First Boot Setup
 Name:    issabel-firstboot
 Version: 5.0.0
-Release: 4
+Release: 5
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -173,6 +173,11 @@ rm -rf $RPM_BUILD_ROOT
 %attr(755, root, root) /usr/local/sbin/generate_self_signed.sh
 
 %changelog
+* Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-5
+- issabel-admin-passwords --cli init|change reads the passwords from
+  ISSABEL_MARIADB_PASSWORD / ISSABEL_ADMIN_PASSWORD when they are not given
+  as arguments (arguments are visible in ps).
+
 * Wed Nov 18 2026 Issabel modernization <noreply@issabel.invalid> - 5.0.0-4
 - issabel-admin-passwords stores the web admin password as
   acl_user.password_hash (PBKDF2-HMAC-SHA256, issabel-framework 5.0.0-14

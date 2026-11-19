@@ -301,6 +301,24 @@ if ($haveFn) {
     check($r['md5_password'] === md5('Second.Pass'), 'admin is a portknock user: md5_password = md5(password)');
 }
 
+// ------------------------------------- --cli passwords from the environment
+// --cli init|change take the passwords from ISSABEL_MARIADB_PASSWORD and
+// ISSABEL_ADMIN_PASSWORD when they are not given as arguments (argv shows in ps)
+if (!function_exists('cli_password_args')) {
+    check(FALSE, 'cli_password_args() exists');
+} else {
+    putenv('ISSABEL_MARIADB_PASSWORD=Env.Maria1');
+    putenv('ISSABEL_ADMIN_PASSWORD=Env.Admin1');
+    check(cli_password_args(array('init')) === array('init', 'Env.Maria1', 'Env.Admin1'),
+        '--cli init without arguments reads both passwords from the environment');
+    check(cli_password_args(array('change', 'Arg.Maria1', 'Arg.Admin1')) === array('change', 'Arg.Maria1', 'Arg.Admin1'),
+        'arguments still take precedence over the environment');
+    putenv('ISSABEL_MARIADB_PASSWORD');
+    putenv('ISSABEL_ADMIN_PASSWORD');
+    check(cli_password_args(array('init')) === array('init'),
+        'without arguments or environment nothing is filled in (validation reports it)');
+}
+
 // ---------------------------------------------------------------- result
 if ($failures == 0) {
     rm_tree($scratch);

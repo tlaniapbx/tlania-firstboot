@@ -93,3 +93,5 @@ GPLv2 o posterior. Texto oficial del aviso de licencia:
 >You should have received a copy of the GNU General Public License
 >along with this program; if not, write to the Free Software
 >Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+- `issabel-admin-passwords --cli init` (sin argumentos) toma las contraseñas de
+  `ISSABEL_MARIADB_PASSWORD` e `ISSABEL_ADMIN_PASSWORD`, para que no queden visibles en `ps`.
