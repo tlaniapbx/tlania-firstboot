@@ -247,6 +247,60 @@ if (function_exists('atomic_write_file')) {
     check(FALSE, 'atomic_write_file exists');
 }
 
+// ------------------------------------- web admin password in acl.db
+// password_hash = pbkdf2_sha256$600000$<32 hex salt>$<64 hex PBKDF2-HMAC-SHA256>
+// (same contract as paloACL::hashPassword in issabel-framework); md5_password
+// is kept only when admin is a portknock user (iptables.db portknock_user_auth).
+function apply_sqlite_items($items)
+{
+    // same as phase2_cond_updates() does for 'sqlite' targets
+    foreach ($items as $it) {
+        $db = new PDO('sqlite:'.$it[0]);
+        $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $db->prepare($it[1])->execute($it[2]);
+    }
+}
+function acl_admin_row($f)
+{
+    $db = new PDO("sqlite:$f");
+    return $db->query("SELECT * FROM acl_user WHERE name = 'admin'")->fetch(PDO::FETCH_ASSOC);
+}
+function verify_web_hash($pw, $v)
+{
+    if (!preg_match('/^pbkdf2_sha256\$600000\$([0-9a-f]{32})\$([0-9a-f]{64})$/', (string)$v, $m)) return FALSE;
+    return hash_equals($m[2], hash_pbkdf2('sha256', $pw, $m[1], 600000, 64, FALSE));
+}
+$haveFn = function_exists('acl_admin_password_updates');
+check($haveFn, 'acl_admin_password_updates() exists');
+if ($haveFn) {
+    $updates = phase1_mkarray_updates_passwd('x', 'Web.Pass_1');
+    check(isset($updates['Issabel admin password']['sqlite'])
+        && strpos(json_encode($updates['Issabel admin password']['sqlite']), 'password_hash') !== FALSE,
+        'phase1 admin password item writes password_hash');
+
+    $old = "$scratch/acl-old.db";
+    $pdo = new PDO("sqlite:$old");
+    $pdo->exec('CREATE TABLE acl_user (id INTEGER PRIMARY KEY, name varchar(50), description varchar(180), md5_password varchar(50), extension varchar(20))');
+    $pdo->exec("INSERT INTO acl_user VALUES (1, 'admin', NULL, '".md5('palosanto')."', NULL)");
+    $pdo = NULL;
+    apply_sqlite_items(acl_admin_password_updates('Web.Pass_1', $old, "$scratch/no-iptables.db"));
+    $r = acl_admin_row($old);
+    check(is_array($r) && verify_web_hash('Web.Pass_1', $r['password_hash']),
+        'acl.db without the column: column added and password_hash per contract');
+    check(is_array($r) && $r['md5_password'] === '', 'admin not a portknock user: md5_password cleared');
+    check(!file_exists("$scratch/no-iptables.db"), 'missing iptables.db is not created');
+
+    $pk = "$scratch/iptables.db";
+    $pdo = new PDO("sqlite:$pk");
+    $pdo->exec('CREATE TABLE portknock_user_auth (id integer PRIMARY KEY, id_user integer NOT NULL, id_port integer NOT NULL)');
+    $pdo->exec('INSERT INTO portknock_user_auth VALUES (1, 1, 1)');
+    $pdo = NULL;
+    apply_sqlite_items(acl_admin_password_updates('Second.Pass', $old, $pk));
+    $r = acl_admin_row($old);
+    check(verify_web_hash('Second.Pass', $r['password_hash']), 'acl.db with the column: password_hash updated');
+    check($r['md5_password'] === md5('Second.Pass'), 'admin is a portknock user: md5_password = md5(password)');
+}
+
 // ---------------------------------------------------------------- result
 if ($failures == 0) {
     rm_tree($scratch);

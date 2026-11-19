@@ -52,6 +52,9 @@ trabajo; `master` es una copia sin cambios del original.
   escritura falla, el comando termina con error en lugar de dejar la BD y los archivos
   desalineados.
 - `--cli` imprime texto plano en lugar de abrir cuadros de `dialog`.
+- La contraseña web de `admin` se guarda en `acl_user.password_hash` con el formato de
+  issabel-framework (`pbkdf2_sha256$600000$<sal>$<derivada>`; agrega la columna si falta), y
+  `md5_password` queda vacío salvo que `admin` sea usuario de portknock.
 - Prueba: `php tests/admin_passwords_test.php`.
 
 **Configuración sin interacción:** además del diálogo interactivo del primer arranque en tty2,

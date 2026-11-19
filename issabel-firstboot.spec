@@ -7,7 +7,7 @@
 Summary: Issabel First Boot Setup
 Name:    issabel-firstboot
 Version: 5.0.0
-Release: 3
+Release: 4
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -173,6 +173,12 @@ rm -rf $RPM_BUILD_ROOT
 %attr(755, root, root) /usr/local/sbin/generate_self_signed.sh
 
 %changelog
+* Wed Nov 18 2026 Issabel modernization <noreply@issabel.invalid> - 5.0.0-4
+- issabel-admin-passwords stores the web admin password as
+  acl_user.password_hash (PBKDF2-HMAC-SHA256, issabel-framework 5.0.0-14
+  format; adds the column when missing) and keeps md5_password only when
+  admin is a portknock user.
+
 * Wed Nov 18 2026 Issabel modernization <noreply@issabel.invalid> - 5.0.0-3
 - issabel-admin-passwords reads /tmp/ipbx.lang only when it is a root-owned
   regular file nobody else can write.
