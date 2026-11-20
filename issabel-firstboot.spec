@@ -175,22 +175,22 @@ rm -rf $RPM_BUILD_ROOT
 %attr(755, root, root) /usr/local/sbin/generate_self_signed.sh
 
 %changelog
-* Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-6
+* Wed Nov 18 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-6
 - issabel-firstboot.service shows its dialogs on tty1 before the login
   prompt; "chvt 2" made logind spawn a getty on tty2 whose vhangup killed
   the service (SIGHUP) before any password dialog appeared.
 
-* Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-5
+* Wed Nov 18 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-5
 - issabel-admin-passwords --cli init|change reads the passwords from
   ISSABEL_MARIADB_PASSWORD / ISSABEL_ADMIN_PASSWORD when they are not given
   as arguments (arguments are visible in ps).
 
-* Wed Nov 18 2026 Issabel modernization <noreply@issabel.invalid> - 5.0.0-4
+* Wed Nov 18 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-4
 - issabel-admin-passwords stores the web admin password as
   acl_user.password_hash (PBKDF2-HMAC-SHA256, issabel-framework 5.0.0-14
   format; adds the column when missing) and keeps md5_password only when
   admin is a portknock user.
 
-* Wed Nov 18 2026 Issabel modernization <noreply@issabel.invalid> - 5.0.0-3
+* Wed Nov 18 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-3
 - issabel-admin-passwords reads /tmp/ipbx.lang only when it is a root-owned
   regular file nobody else can write.
