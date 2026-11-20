@@ -16,8 +16,8 @@ BuildArch: noarch
 #%if 0%{?el7}
 #Requires: mysql, mysql-server, dialog
 #%else
-# MariaDB 11.x streams (e.g. mariadb11.8 on EL10) don't provide the plain
-# mariadb/mariadb-server names: require the client binary and the server capability.
+# Los streams de MariaDB 11.x (p. ej. mariadb11.8 en EL10) no proveen los nombres
+# simples mariadb/mariadb-server: requerir el binario cliente y la capability del servidor.
 Requires: /usr/bin/mysql, (mariadb-server or mariadb-server-any), dialog
 #%endif
 Requires: sed, grep
@@ -65,9 +65,9 @@ if [ -d /etc/systemd ] ; then
     cat > /usr/lib/systemd/system/issabel-firstboot.service <<'ISSABELFIRSTBOOT'
 [Unit]
 Description=issabel-firstboot.service
-# The dialogs run on tty1 before its login prompt (like initial-setup). A
-# "chvt 2" made logind start a getty on tty2 whose vhangup killed this
-# service with SIGHUP before any dialog showed.
+# Los diálogos se ejecutan en tty1 antes de su prompt de login (como initial-setup). Un
+# "chvt 2" hacía que logind iniciara un getty en tty2 cuyo vhangup mataba este
+# servicio con SIGHUP antes de mostrar cualquier diálogo.
 After=mariadb.service
 After=asterisk.service
 Before=getty@tty1.service
@@ -112,15 +112,15 @@ else
     chkconfig --level 2345 issabel-firstboot on
 fi
 
-# The following scripts are placed in the spool directory if the corresponding
-# database does not exist. This is only temporary and should be removed when the
-# corresponding package does this by itself.
+# Los siguientes scripts se colocan en el directorio spool si la base de datos
+# correspondiente no existe. Esto es solo temporal y debe eliminarse cuando el
+# paquete correspondiente lo haga por sí mismo.
 if [ ! -d /var/lib/mysql/asteriskcdrdb ] ; then
 	cp /usr/share/issabel-firstboot/compat-dbscripts/02-asteriskuser-password.sql /var/spool/issabel-mysqldbscripts/
 fi
 
-# If installing, the system might have mysql running (upgrading from a RC).
-# The default password is written to the configuration file.
+# Si se está instalando, el sistema podría tener mysql en ejecución (actualizando desde un RC).
+# La contraseña por defecto se escribe en el archivo de configuración.
 if [ $1 -eq 1 ] ; then
 	if [ -e /var/lib/mysql/mysql ] ; then
 		if [ ! -e /etc/issabel.conf ] ; then
@@ -139,8 +139,8 @@ if [ $1 -eq 1 ] ; then
 	fi
 fi
 
-# If updating, and there is no /etc/issabel.conf , a default file is generated with
-# legacy password so new modules continue to work.
+# Si se está actualizando y no existe /etc/issabel.conf , se genera un archivo por defecto con
+# la contraseña heredada para que los módulos nuevos sigan funcionando.
 if [ $1 -eq 2 ] ; then
 	if [ ! -e /etc/issabel.conf ] ; then
 		echo "Updating in active system -  creating empty /etc/issabel.conf"
@@ -156,7 +156,7 @@ if [ $1 -eq 2 ] ; then
 	fi
 fi
 
-# If updating, ensure issabel-firstboot now runs at shutdown
+# Si se está actualizando, asegurar que issabel-firstboot se ejecute ahora al apagar
 if [ $1 -eq 2 ] ; then
     touch /var/lock/subsys/issabel-firstboot
 fi

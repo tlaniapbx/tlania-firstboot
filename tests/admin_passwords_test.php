@@ -1,19 +1,19 @@
 <?php
 /*
- * Behavioral tests for issabel-admin-passwords:
- *  - --cli mode reports status on stdout and never runs dialog(1);
- *  - MariaDB scripts go to the "mariadb" client when present (falling back
- *    to "mysql"), with the root password in MYSQL_PWD and never in argv;
- *  - manager.conf (and every other rewritten file) is replaced atomically:
- *    temporary file in the same directory + rename(), mode/owner kept.
+ * Pruebas de comportamiento de issabel-admin-passwords:
+ *  - el modo --cli informa el estado en stdout y nunca ejecuta dialog(1);
+ *  - los scripts de MariaDB van al cliente "mariadb" cuando está presente (con alternativa
+ *    a "mysql"), con la contraseña de root en MYSQL_PWD y nunca en argv;
+ *  - manager.conf (y todo otro archivo reescrito) se reemplaza atómicamente:
+ *    archivo temporal en el mismo directorio + rename(), modo y propietario conservados.
  *
- * Run: php tests/admin_passwords_test.php
- * Optional: ADMIN_PASSWORDS=/path/to/issabel-admin-passwords to test another
- * copy (an older copy without the ISSABEL_HELPER_NO_MAIN guard is loaded
- * function by function so its failures show up as FAIL lines).
- * Prints PASS/FAIL per check and exits 1 when any check fails. Scratch state
- * lives in a private directory under the system temporary directory (honours
- * TMPDIR); it is removed on success and kept (path printed) on failure.
+ * Ejecutar: php tests/admin_passwords_test.php
+ * Opcional: ADMIN_PASSWORDS=/path/to/issabel-admin-passwords para probar otra
+ * copia (una copia antigua sin la protección ISSABEL_HELPER_NO_MAIN se carga
+ * función por función para que sus fallos aparezcan como líneas FAIL).
+ * Imprime PASS/FAIL por verificación y termina con 1 cuando alguna falla. El estado temporal
+ * vive en un directorio privado bajo el directorio temporal del sistema (respeta
+ * TMPDIR); se elimina si hay éxito y se conserva (con la ruta impresa) si hay fallo.
  */
 
 error_reporting(E_ALL);
@@ -59,7 +59,7 @@ function rm_tree($d)
     rmdir($d);
 }
 
-// Shell stub that records its argv, MYSQL_PWD and stdin, then succeeds.
+// Stub de shell que registra su argv, MYSQL_PWD y stdin, y luego tiene éxito.
 function write_stub($sPath, $sLog)
 {
     file_put_contents($sPath,
@@ -89,7 +89,7 @@ $src = preg_replace('/^#![^\n]*\n/', '', $src);
 if (strpos($src, 'ISSABEL_HELPER_NO_MAIN') !== FALSE) {
     eval('?>'.$src);
 } else {
-    // Older copy: no main guard. Load only the function definitions.
+    // Copia antigua: sin protección main. Cargar solo las definiciones de funciones.
     $pos = strpos($src, "\nfunction ");
     $body = substr($src, $pos);
     $body = preg_replace('/\?>\s*$/', '', $body);
@@ -107,7 +107,7 @@ foreach (array($bin, $binMysqlOnly, $spool, $etc) as $d) mkdir($d, 0700);
 
 $PASSWD_PATH = array("$etc/issabel.conf");
 $GLOBALS['PASSWD_PATH'] = $PASSWD_PATH;
-$GLOBALS['g_mysql_running'] = TRUE;     // never touch systemctl
+$GLOBALS['g_mysql_running'] = TRUE;     // nunca tocar systemctl
 $ROOTPW = 'Root.Secret_pw-42';
 file_put_contents("$etc/issabel.conf", "mysqlrootpwd=$ROOTPW\n");
 
@@ -118,7 +118,7 @@ write_stub("$binMysqlOnly/mysql", "$scratch/mysql-only.log");
 $oldPath = getenv('PATH');
 putenv("PATH=$bin");
 
-// ------------------------------------------- 1+2: --cli and the SQL client
+// ------------------------------------------- 1+2: --cli y el cliente SQL
 $GLOBALS['g_cli_mode'] = TRUE;
 $sql = "UPDATE t SET x = 1;\n";
 file_put_contents("$spool/01-test.sql", $sql);
@@ -154,7 +154,7 @@ check(read_log("$scratch/mariadb.log.stdin") === $sql, 'the script is fed on std
 check(!file_exists("$spool/01-test.sql"), 'an applied script is removed from the spool');
 check(getenv('MYSQL_PWD') === FALSE, 'MYSQL_PWD does not leak into the script environment');
 
-// fallback to mysql when mariadb is not installed
+// alternativa a mysql cuando mariadb no está instalado
 putenv("PATH=$binMysqlOnly");
 $ok = function_exists('find_mysql_client') && find_mysql_client() === "$binMysqlOnly/mysql";
 check($ok, 'falls back to mysql when mariadb is absent');
@@ -170,7 +170,7 @@ if (function_exists('run_mysql_script')) {
 }
 putenv("PATH=$oldPath");
 
-// ------------------------------------------- 3: atomic manager.conf writes
+// ------------------------------------------- 3: escrituras atómicas de manager.conf
 $mgr = "$etc/manager.conf";
 file_put_contents($mgr,
     "[general]\nenabled = yes\nsecret = general\n\n"
@@ -194,7 +194,7 @@ check(fileowner($mgr) === posix_geteuid(), 'manager.conf keeps its owner');
 check(leftover_temp_files($etc) === array(), 'no temporary file is left behind');
 check(!empty($GLOBALS['ami_manager_conf_changed']), 'the manager reload flag is raised');
 
-// first-boot placeholder replacement
+// reemplazo de marcadores de primer arranque
 $mgr2 = "$etc/manager-firstboot.conf";
 file_put_contents($mgr2, "[admin]\nsecret = AMPMGRPASS\n");
 chmod($mgr2, 0640);
@@ -207,7 +207,7 @@ check($ok && file_get_contents($mgr2) === "[admin]\nsecret = a&b/c\\d\n",
 check(fileinode($mgr2) !== $inodeBefore && (fileperms($mgr2) & 07777) === 0640,
     'first boot manager.conf write is atomic and keeps mode');
 
-// regexp-driven updates (amportal.conf style) also go through rename
+// las actualizaciones guiadas por regexp (estilo amportal.conf) también pasan por rename
 $amp = "$etc/amportal.conf";
 file_put_contents($amp, "AMPDBUSER=root\nAMPMGRPASS=old\nX=1\n");
 $inodeBefore = fileinode($amp);
@@ -217,7 +217,7 @@ clearstatcache();
 check($ok && file_get_contents($amp) === "AMPDBUSER=root\nAMPMGRPASS=new\nX=1\n"
     && fileinode($amp) !== $inodeBefore, 'regexp file update is atomic');
 
-// /etc/issabel.conf is created 0600 from the start; a symlink is kept
+// /etc/issabel.conf se crea 0600 desde el inicio; un symlink se conserva
 if (function_exists('atomic_write_file')) {
     $new = "$etc/new.conf";
     $ok = atomic_write_file($new, "k=v\n", 0600);
@@ -247,13 +247,13 @@ if (function_exists('atomic_write_file')) {
     check(FALSE, 'atomic_write_file exists');
 }
 
-// ------------------------------------- web admin password in acl.db
+// ------------------------------------- contraseña de administración web en acl.db
 // password_hash = pbkdf2_sha256$600000$<32 hex salt>$<64 hex PBKDF2-HMAC-SHA256>
-// (same contract as paloACL::hashPassword in issabel-framework); md5_password
-// is kept only when admin is a portknock user (iptables.db portknock_user_auth).
+// (mismo contrato que paloACL::hashPassword en issabel-framework); md5_password
+// solo se conserva cuando admin es un usuario portknock (iptables.db portknock_user_auth).
 function apply_sqlite_items($items)
 {
-    // same as phase2_cond_updates() does for 'sqlite' targets
+    // igual que hace phase2_cond_updates() para los destinos 'sqlite'
     foreach ($items as $it) {
         $db = new PDO('sqlite:'.$it[0]);
         $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
@@ -301,9 +301,9 @@ if ($haveFn) {
     check($r['md5_password'] === md5('Second.Pass'), 'admin is a portknock user: md5_password = md5(password)');
 }
 
-// ------------------------------------- --cli passwords from the environment
-// --cli init|change take the passwords from ISSABEL_MARIADB_PASSWORD and
-// ISSABEL_ADMIN_PASSWORD when they are not given as arguments (argv shows in ps)
+// ------------------------------------- contraseñas de --cli desde el entorno
+// --cli init|change toman las contraseñas de ISSABEL_MARIADB_PASSWORD y
+// ISSABEL_ADMIN_PASSWORD cuando no se pasan como argumentos (argv se muestra en ps)
 if (!function_exists('cli_password_args')) {
     check(FALSE, 'cli_password_args() exists');
 } else {

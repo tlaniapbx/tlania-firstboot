@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# issabel-firstboot.service must show its dialogs on the console it owns:
-# "chvt 2" made logind start a getty on tty2, whose vhangup killed the
-# service with SIGHUP within a second (the password dialogs never showed).
+# issabel-firstboot.service debe mostrar sus diálogos en la consola que le pertenece:
+# "chvt 2" hizo que logind iniciara un getty en tty2, cuyo vhangup mató al
+# servicio con SIGHUP en menos de un segundo (los diálogos de contraseña nunca se mostraron).
 root=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 unit=$(sed -n "/<<'ISSABELFIRSTBOOT'/,/^ISSABELFIRSTBOOT$/p" "$root/issabel-firstboot.spec")
 fail=0

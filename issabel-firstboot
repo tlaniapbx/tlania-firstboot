@@ -7,13 +7,13 @@
 # chkconfig: 2345 66 1
 # description:    Issabel setup for first boot.
 
-# Source function library.
+# Cargar la biblioteca de funciones.
 # . /etc/rc.d/init.d/functions
 
-# Source networking configuration.
+# Cargar la configuración de red.
 . /etc/sysconfig/network
 
-# Currently this is dead code
+# Actualmente esto es código muerto
 issabel_activate_firewall(){
     salida=1
     dialog --colors --title "\Z1 Attention" --backtitle "Issabel Firewall Settings" --ok-label "Continue" --msgbox "Default Firewall Rules will be activated on the system upon finishing the installation.\n\nIf you want to review or modify the applied rules, you can do so\nin the web GUI by navigating to:\n\nSecurity > Firewall" 12 70
@@ -53,7 +53,7 @@ stop(){
     return 0
 }
 
-# See how we were called.
+# Ver cómo se nos llamó.
 case "$1" in
   start)
     start

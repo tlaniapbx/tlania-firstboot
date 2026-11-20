@@ -24,7 +24,7 @@ ${FQDN}
 root@${FQDN}
 EOF
 
-# To check certificate from CLI
+# Para verificar el certificado desde la CLI
 # openssl x509 -text -noout -in /etc/pki/tls/certs/localhost.crt
 
 /usr/bin/systemctl restart httpd > /dev/null 2>&1
