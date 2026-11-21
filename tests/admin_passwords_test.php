@@ -392,8 +392,11 @@ if (!function_exists('action_installIssabelPBX')) {
     $marker = "$scratch/installamp"; $ampLog = "$scratch/amp.log"; $ampOut = "$scratch/install.log";
     $amp = "$scratch/install_amp"; $attempts = "$scratch/fb/installamp-attempts";
     // the default paths of the deferred install, never the real /installamp of this machine
+    $s2p = "$scratch/sip2pjsip"; $s2pLog = "$scratch/s2p.log";
     $GLOBALS['g_installamp'] = array('marker' => $marker, 'install_amp' => $amp, 'log' => $ampOut,
-        'attempts' => $attempts, 'max' => 3);
+        'attempts' => $attempts, 'max' => 3, 'sip2pjsip' => $s2p);
+    file_put_contents($s2p, "#!/bin/sh\nprintf 'S2P %s\\n' \"\$*\" >> ".escapeshellarg($s2pLog)."\nexit \${S2P_RC:-0}\n");
+    chmod($s2p, 0755);
     file_put_contents($amp, "#!/bin/sh\nprintf 'ARGV %s\\n' \"\$*\" >> ".escapeshellarg($ampLog)."\n"
         ."printf 'PASS %s\\n' \"\${IPBX_INSTALL_DBPASS-<unset>}\" >> ".escapeshellarg($ampLog)."\n"
         ."echo install_amp output\nexit \${AMP_RC:-0}\n");
@@ -413,9 +416,18 @@ if (!function_exists('action_installIssabelPBX')) {
         && strpos(preg_replace('/^PASS.*$/m', '', $l), 'Root.Pw') === FALSE,
         'MariaDB root password in IPBX_INSTALL_DBPASS, not in argv');
     check(strpos((string)@file_get_contents($ampOut), 'install_amp output') !== FALSE, 'install_amp output kept in its log');
-    @unlink($ampLog); touch($marker); putenv('AMP_RC=1');
+    // stored chan_sip devices are converted after a deferred install_amp too (T4.5, %posttrans path)
+    check(read_log($s2pLog) === "S2P --upgrade\n", 'after a successful deferred install_amp: sip2pjsip --upgrade runs once');
+    @unlink($ampLog); @unlink($s2pLog); touch($marker); putenv('AMP_RC=1');
     ob_start(); $r = action_installIssabelPBX('en', $marker, $amp, $ampOut); ob_end_clean();
     check($r === FALSE && file_exists($marker), 'failed install_amp keeps the marker (retried on the next boot)');
+    check(!file_exists($s2pLog), 'failed install_amp: sip2pjsip is not run');
+    // a failing converter never blocks the first boot (it reports through its own notice)
+    @unlink($s2pLog); touch($marker); putenv('AMP_RC=0'); putenv('S2P_RC=3');
+    ob_start(); $r = action_installIssabelPBX('en', $marker, $amp, $ampOut); ob_end_clean();
+    check($r === TRUE && !file_exists($marker) && read_log($s2pLog) === "S2P --upgrade\n",
+        'a failing sip2pjsip --upgrade does not fail the deferred install'); putenv('S2P_RC');
+    touch($marker);
     @unlink($ampLog); putenv('AMP_RC=0');
     ob_start(); $r = action_installIssabelPBX('en;touch /x', $marker, $amp, $ampOut); ob_end_clean();
     check(strpos(read_log($ampLog), "--language=en\n") !== FALSE, 'an invalid language falls back to en');

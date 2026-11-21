@@ -218,6 +218,9 @@ rm -rf $RPM_BUILD_ROOT
   to the journal and /installamp is left for the administrator.
 - issabel-admin-passwords runs install_amp with proc_open() and an argv
   array: PHP >= 7.4, fine on EL10 (8.3/8.4/8.5).
+- After a deferred install_amp the first boot also runs sip2pjsip --upgrade
+  (as asterisk), like the issabelPBX %posttrans: stored chan_sip devices are
+  converted on that path too; a converter failure does not stop the boot.
 
 * Wed Nov 18 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-6
 - issabel-firstboot.service shows its dialogs on tty1 before the login
