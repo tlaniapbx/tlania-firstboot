@@ -319,6 +319,61 @@ if (!function_exists('cli_password_args')) {
         'without arguments or environment nothing is filled in (validation reports it)');
 }
 
+// ------------------------- MariaDB root: never create root@'%' (T4.12)
+// A GRANT without host creates root@'%'; the root password must only be set
+// for root@localhost, and the root@'%' that older versions created implicitly
+// (same password hash as root@localhost) is dropped.
+class FakeRootDb
+{
+    public $execs = array();
+    public $implicitRemote;
+    function __construct($implicitRemote) { $this->implicitRemote = $implicitRemote; }
+    function quote($s) { return "'".str_replace("'", "''", $s)."'"; }
+    function exec($q) { $this->execs[] = $q; return 0; }
+    function query($q)
+    {
+        $this->execs[] = $q;
+        $n = $this->implicitRemote ? 1 : 0;
+        return new class($n) {
+            private $n;
+            function __construct($n) { $this->n = $n; }
+            function fetchColumn() { return $this->n; }
+        };
+    }
+}
+check(function_exists('apply_mysql_root_password'), 'apply_mysql_root_password() exists');
+if (function_exists('apply_mysql_root_password')) {
+    $db = new FakeRootDb(TRUE);
+    check(apply_mysql_root_password($db, 'New.Root_pw1') === TRUE, 'root password statements succeed');
+    $grants = array_values(array_filter($db->execs, function ($q) { return stripos($q, 'GRANT') === 0; }));
+    check($grants === array("GRANT USAGE ON *.* TO root@localhost IDENTIFIED BY 'New.Root_pw1'"),
+        'only root@localhost gets the new password (previous behaviour kept)');
+    check(count(array_filter($db->execs, function ($q) { return preg_match('/TO\s+root\s+IDENTIFIED/i', $q); })) == 0,
+        'no GRANT without host (it would create root@\'%\')');
+    $drop = array_keys(array_filter($db->execs, function ($q) { return $q === "DROP USER IF EXISTS 'root'@'%'"; }));
+    $check = array_keys(array_filter($db->execs, function ($q) { return stripos($q, 'SELECT') === 0; }));
+    check(count($drop) == 1, "implicit root@'%' (same hash as root@localhost) is dropped");
+    $firstGrant = array_search($grants[0] ?? '', $db->execs, TRUE);
+    check($check && $firstGrant !== FALSE && $check[0] < $firstGrant,
+        'the hash comparison runs before the password changes');
+
+    $db = new FakeRootDb(FALSE);
+    apply_mysql_root_password($db, 'New.Root_pw1');
+    check(!in_array("DROP USER IF EXISTS 'root'@'%'", $db->execs, TRUE),
+        "a root@'%' with its own password (created by the admin) is kept");
+}
+check(function_exists('drop_implicit_remote_root'), 'drop_implicit_remote_root() exists');
+if (function_exists('drop_implicit_remote_root')) {
+    $db = new FakeRootDb(TRUE);
+    check(drop_implicit_remote_root($db) === TRUE && in_array("DROP USER IF EXISTS 'root'@'%'", $db->execs, TRUE),
+        'drop_implicit_remote_root() drops the implicit account');
+    $db = new FakeRootDb(FALSE);
+    check(drop_implicit_remote_root($db) === FALSE && count($db->execs) == 1,
+        'drop_implicit_remote_root() only reads when there is nothing to drop');
+}
+check(strpos(file_get_contents($SCRIPT), "'drop-implicit-remote-root'") !== FALSE,
+    '--drop-implicit-remote-root option is declared (used by the upgrade scriptlet)');
+
 // ---------------------------------------------------------------- result
 if ($failures == 0) {
     rm_tree($scratch);

@@ -7,7 +7,7 @@
 Summary: Issabel First Boot Setup
 Name:    issabel-firstboot
 Version: 5.0.0
-Release: 6
+Release: 7
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -161,6 +161,13 @@ if [ $1 -eq 2 ] ; then
     touch /var/lock/subsys/issabel-firstboot
 fi
 
+%posttrans
+# Sistemas ya instalados: borrar la cuenta root@'%' que creaban las versiones anteriores
+# (mismo hash que root@localhost). Solo con MariaDB activo; nunca bloquea la transacción.
+if systemctl -q is-active mariadb 2>/dev/null; then
+    /usr/bin/issabel-admin-passwords --drop-implicit-remote-root || :
+fi
+
 %clean
 rm -rf $RPM_BUILD_ROOT
 
@@ -175,6 +182,13 @@ rm -rf $RPM_BUILD_ROOT
 %attr(755, root, root) /usr/local/sbin/generate_self_signed.sh
 
 %changelog
+* Sat Nov 21 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-7
+- issabel-admin-passwords sets the MariaDB root password for root@localhost
+  only: the host-less GRANT created root@'%' (root accepted from any host).
+  The implicit root@'%' (same hash as root@localhost) is dropped when the
+  password changes and by %posttrans on installed systems
+  (--drop-implicit-remote-root); a root@'%' with its own password is kept.
+
 * Wed Nov 18 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-6
 - issabel-firstboot.service shows its dialogs on tty1 before the login
   prompt; "chvt 2" made logind spawn a getty on tty2 whose vhangup killed
