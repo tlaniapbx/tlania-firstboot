@@ -7,7 +7,7 @@
 Summary: Tlania First Boot Setup
 Name:    tlania-firstboot
 Version: 5.0.0
-Release: 7
+Release: 8
 License: GPL-3.0-or-later
 Group:   Applications/System
 Source0: tlania-%{modname}-%{version}.tar.gz
@@ -32,6 +32,8 @@ Requires(postun): systemd
 Requires: sqlite
 Obsoletes: elastix-firstboot
 Provides: elastix-firstboot
+Obsoletes: issabel-firstboot < 5.0.0-8
+Provides: issabel-firstboot = %{version}-%{release}
 
 # commands: /bin/chvt
 Requires: kbd
@@ -75,9 +77,6 @@ if [ $1 -eq 1 ] ; then
     # instalación nueva: el primer arranque pide las contraseñas (los presets llegan con
     # tlania-release; hasta entonces se habilitan aquí, como antes)
     systemctl --no-reload enable tlania-firstboot.service amportal-reload.service > /dev/null 2>&1 || :
-else
-    # actualización: los enlaces SysV de versiones anteriores (/etc/init.d ya no existe)
-    rm -f /etc/rc.d/rc[0-6].d/[SK][0-9][0-9]tlania-firstboot
 fi
 systemctl daemon-reload > /dev/null 2>&1 || :
 # primer arranque pendiente mientras la contraseña root de MariaDB no esté definida
@@ -163,6 +162,9 @@ rm -rf $RPM_BUILD_ROOT
 %attr(755, root, root) /usr/local/sbin/generate_self_signed.sh
 
 %changelog
+* Sat Nov 21 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-8
+- Renamed from issabel-firstboot; part of Tlania 1.0.
+
 * Sat Nov 21 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-7
 - issabel-admin-passwords sets the MariaDB root password for root@localhost
   only: the host-less GRANT created root@'%' (root accepted from any host).
