@@ -19,7 +19,7 @@ body=$(sed '/^%changelog/,$d' "$spec")
 files=$(sed -n '/^%files$/,/^%changelog$/p' "$spec")
 
 check "unit file shipped" '[ -n "$unit" ] && [ -f "$reloadf" ]'
-check "no unit heredoc in the spec" '! grep -q "<<.TLANIAFIRSTBOOT\|<<.AMPORTALRELOAD\|cat > /usr/lib/systemd" <<< "$body"'
+check "no unit heredoc in the spec" '! grep -qE "<<.[A-Z]*FIRSTBOOT|<<.AMPORTALRELOAD|cat > /usr/lib/systemd" <<< "$body"'
 check "no SysV script, chkconfig or init.d in the spec" '! grep -v "^[[:space:]]*#" <<< "$body" | grep -qE "chkconfig|init\.d|/var/lock/subsys"'
 check "units in %files" 'grep -q "^%attr(0644, root, root) %{_prefix}/lib/systemd/system/tlania-firstboot.service$" <<< "$files" && grep -q "^%attr(0644, root, root) %{_prefix}/lib/systemd/system/amportal-reload.service$" <<< "$files"'
 check "first boot script in %files (0755)" 'grep -q "^%attr(0755, root, root) %{_libexecdir}/tlania-firstboot$" <<< "$files"'
