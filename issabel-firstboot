@@ -1,30 +1,56 @@
 #!/bin/bash
 #
 # issabel-firstboot: first boot step of an Issabel system, run by issabel-firstboot.service on
-# tty1 while the passwords are not set yet (/var/lib/issabel-firstboot/pending, created by the
-# package) or the issabelPBX package deferred install_amp (/installamp).
+# tty1 while there is something to do (--needed, its ExecCondition): passwords not set yet
+# (/var/lib/issabel-firstboot/pending, created by the package), the firewall step left over
+# (/var/lib/issabel-firstboot/firewall-pending) or install_amp deferred by the issabelPBX package
+# (/installamp) and not yet abandoned.
 #
 #  1. issabel-admin-passwords runs the deferred install_amp and sets the MariaDB root and web
 #     admin passwords: with the dialogs (--init) or, when the answers file exists, without
 #     them (--cli init). The answers file (/etc/issabel-firstboot.answers, owned by root,
 #     mode 0600, lines ISSABEL_MARIADB_PASSWORD=... and ISSABEL_ADMIN_PASSWORD=...) is read
 #     once and removed before the passwords are applied; they travel in the environment of
-#     issabel-admin-passwords only, never in argv or in this script's output.
-#  2. On a first boot, in the same step, the Issabel firewall (nftables table inet issabel,
-#     issabel-security) replaces firewalld, as Security > Firewall > Activate FireWall does:
-#     a new system is never left without firewall nor with the PBX ports closed. If loading
-#     the rules fails, firewalld is enabled again.
-# The pending marker is removed only when every step succeeded, so a failed step is retried on
-# the next boot.
+#     issabel-admin-passwords only, never in argv or in this script's output. A failed
+#     install_amp fails the step (no password set); after 3 failed install_amp runs
+#     (installamp-attempts) it is no longer run at boot and /installamp stays for the admin.
+#  2. On a first boot the Issabel firewall (nftables table inet issabel, issabel-security)
+#     replaces firewalld, as Security > Firewall > Activate FireWall does: a new system is never
+#     left without firewall nor with the PBX ports closed. fwconfig --load refuses to load the
+#     rules while firewalld runs, so a temporary guard table (established traffic and loopback
+#     only) filters from before firewalld stops until the rules are loaded and verified; only
+#     then is firewalld disabled. If loading fails, firewalld is started again.
+# Each step keeps its own marker until it succeeds (pending -> firewall-pending -> none), so a
+# later boot retries only the step that failed.
 set -u
 ANSWERS=${ISSABEL_FIRSTBOOT_ANSWERS:-/etc/issabel-firstboot.answers}
 PENDING=${ISSABEL_FIRSTBOOT_PENDING:-/var/lib/issabel-firstboot/pending}
+FW_PENDING=${ISSABEL_FIRSTBOOT_FW_PENDING:-/var/lib/issabel-firstboot/firewall-pending}
+INSTALLAMP=${ISSABEL_INSTALLAMP_MARKER:-/installamp}
+# same counter and limit as action_installIssabelPBX() in issabel-admin-passwords
+INSTALLAMP_ATTEMPTS=${ISSABEL_INSTALLAMP_ATTEMPTS:-/var/lib/issabel-firstboot/installamp-attempts}
+INSTALLAMP_MAX=3
+GUARD='inet issabel_firstboot_guard'
 ADMIN_PASSWORDS=${ISSABEL_ADMIN_PASSWORDS:-/usr/bin/issabel-admin-passwords}
 FWCONFIG=${ISSABEL_FWCONFIG:-/usr/share/issabel/privileged/fwconfig}
 IPTABLES_DB=${ISSABEL_IPTABLES_DB:-/var/www/db/iptables.db}
 AMPORTAL=${ISSABEL_AMPORTAL:-/usr/sbin/amportal}
+FIREWALLD_WAIT=${ISSABEL_FIREWALLD_WAIT:-60}   # seconds for a restarted firewalld to load its rules
 
-log() { echo "issabel-firstboot: $*"; }
+# to the console (tty1) and to the journal
+log() { echo "issabel-firstboot: $*"; logger -t issabel-firstboot -- "$*" >/dev/null 2>&1; return 0; }
+
+# 0 when the deferred install_amp is still to be tried at boot
+installamp_due() {
+    [ -e "$INSTALLAMP" ] || return 1
+    local n=0
+    [ -f "$INSTALLAMP_ATTEMPTS" ] && n=$(tr -dc 0-9 < "$INSTALLAMP_ATTEMPTS" | head -c 9)
+    [ "${n:-0}" -lt "$INSTALLAMP_MAX" ] && return 0
+    log "install_amp failed $n times: not retried at boot, $INSTALLAMP kept. Fix the cause" \
+        "(/var/log/install_issabelPBX.log), then run /usr/src/issabelPBX/framework/install_amp" \
+        "or remove $INSTALLAMP_ATTEMPTS to retry on the next boot"
+    return 1
+}
 
 # Sets MARIADB_PW and ADMIN_PW from the answers file and removes it. Returns 1 (dialogs) when
 # there is no usable file; an unsafe or incomplete file is removed without being used.
@@ -72,37 +98,79 @@ start_fail2ban() {
     return 0
 }
 
+# Temporary filter while firewalld hands over to the Issabel rules: only established traffic
+# and loopback; a separate table, so neither firewalld nor fwconfig touches it.
+guard_ruleset() {
+    printf '%s\n' "add table $GUARD" "delete table $GUARD" "table $GUARD {" \
+        "    chain input { type filter hook input priority filter - 10; policy drop;" \
+        "        ct state established,related accept; iif lo accept; }" \
+        "    chain forward { type filter hook forward priority filter - 10; policy drop; }" "}"
+}
+
+firewalld_running() {
+    local i
+    for i in $(seq $((FIREWALLD_WAIT * 2))); do
+        [ "$(firewall-cmd --state 2>/dev/null)" = running ] && return 0
+        sleep 0.5
+    done
+    return 1
+}
+
 activate_firewall() {
     if [ ! -x "$FWCONFIG" ]; then
         log "issabel-security is not installed: firewall unchanged"
         return 0
     fi
     "$FWCONFIG" --isactive >/dev/null 2>&1 && return 0
-    log "activating the Issabel firewall (firewalld is disabled)"
-    systemctl disable --now firewalld.service >/dev/null 2>&1
-    if sqlite3 "$IPTABLES_DB" "UPDATE tmp_execute SET first_time = 0" && "$FWCONFIG" --load; then
+    log "activating the Issabel firewall in place of firewalld"
+    if ! guard_ruleset | nft -f -; then
+        log "cannot install the temporary nftables guard: firewalld kept, retried on the next boot"
+        return 1
+    fi
+    if sqlite3 "$IPTABLES_DB" "UPDATE tmp_execute SET first_time = 0" \
+        && systemctl stop firewalld.service >/dev/null 2>&1 \
+        && "$FWCONFIG" --load && "$FWCONFIG" --isactive >/dev/null 2>&1; then
+        systemctl disable firewalld.service >/dev/null 2>&1
         sqlite3 "$IPTABLES_DB" "UPDATE tmp_execute SET exec_in_sys = 1"
         systemctl enable issabel-firewall.service >/dev/null 2>&1
+        nft delete table $GUARD
         start_fail2ban
         return 0
     fi
-    log "the Issabel firewall could not be activated: firewalld enabled again (Security > Firewall)"
+    log "the Issabel firewall could not be activated: firewalld started again (Security > Firewall)"
     sqlite3 "$IPTABLES_DB" "UPDATE tmp_execute SET first_time = 1"
     systemctl enable --now firewalld.service >/dev/null 2>&1
+    # "systemctl start" returns before firewalld has loaded its rules: keep the guard until
+    # firewall-cmd --state says running
+    if firewalld_running; then
+        nft delete table $GUARD
+    else
+        log "firewalld did not start: only established connections are accepted until the next boot"
+    fi
     start_fail2ban
     return 1
 }
 
-first_boot=0
-[ -e "$PENDING" ] && first_boot=1
+if [ "${1:-}" = --needed ]; then
+    [ -e "$PENDING" ] || [ -e "$FW_PENDING" ] && exit 0
+    installamp_due && exit 0
+    exit 1
+fi
+
 dmesg -D 2>/dev/null
 trap 'dmesg -E 2>/dev/null' EXIT
 
-set_passwords
-rc=$?
-[ -x "$AMPORTAL" ] && "$AMPORTAL" chown >/dev/null 2>&1
-if [ $rc -eq 0 ] && [ $first_boot -eq 1 ]; then
-    activate_firewall || rc=1
+rc=0
+if [ -e "$PENDING" ] || [ -e "$INSTALLAMP" ]; then
+    set_passwords
+    rc=$?
+    [ -x "$AMPORTAL" ] && "$AMPORTAL" chown >/dev/null 2>&1
+    # passwords set: from now on a boot retries only the firewall step
+    if [ $rc -eq 0 ] && [ -e "$PENDING" ]; then
+        if touch "$FW_PENDING"; then rm -f "$PENDING"; else rc=1; fi
+    fi
 fi
-[ $rc -eq 0 ] && rm -f "$PENDING"
+if [ $rc -eq 0 ] && [ -e "$FW_PENDING" ]; then
+    if activate_firewall; then rm -f "$FW_PENDING"; else rc=1; fi
+fi
 exit $rc

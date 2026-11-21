@@ -59,11 +59,18 @@ trabajo; `master` es una copia sin cambios del original.
 
 **Primer arranque:** `issabel-firstboot.service` (unidad empaquetada, sin script SysV) corre
 `/usr/libexec/issabel-firstboot` en `tty1` solo mientras haya trabajo pendiente: contraseñas sin
-definir (`/var/lib/issabel-firstboot/pending`, lo crea el paquete) o `install_amp` diferido por
-issabelPBX (`/installamp`). En ese paso ejecuta `install_amp` si quedó pendiente, fija las
-contraseñas y, en el mismo paso, activa el firewall de Issabel (tabla nftables `inet issabel`) y
-desactiva firewalld, como *Seguridad → Firewall → Activate FireWall*; si las reglas no cargan,
-firewalld vuelve a activarse. Sin diálogos: un archivo de respuestas
+definir (`/var/lib/issabel-firstboot/pending`, lo crea el paquete), el paso del firewall pendiente
+(`firewall-pending`) o `install_amp` diferido por issabelPBX (`/installamp`). En ese paso ejecuta
+`install_amp` si quedó pendiente (si falla, no fija contraseñas y se reintenta en el siguiente
+arranque; tras 3 fallos, contados en `/var/lib/issabel-firstboot/installamp-attempts`, ya no se
+reintenta al arrancar: el motivo queda en el journal y `/installamp` queda para el administrador,
+que corrige la causa y borra el contador), fija las contraseñas y activa el firewall de Issabel
+(tabla nftables `inet issabel`) en lugar de firewalld, como *Seguridad → Firewall → Activate
+FireWall*, sin un momento sin filtrado: una tabla temporal `inet issabel_firstboot_guard` (solo
+tráfico establecido y loopback) filtra mientras firewalld se detiene y las reglas cargan; firewalld
+se desactiva solo cuando las reglas están verificadas. Si las reglas no cargan, firewalld vuelve a
+arrancar. Cada paso conserva su marcador hasta terminar bien, así un arranque posterior reintenta
+solo el paso que falló (nunca los diálogos de contraseñas ya fijadas). Sin diálogos: un archivo de respuestas
 `/etc/issabel-firstboot.answers` (root, modo `0600`) con las líneas
 `ISSABEL_MARIADB_PASSWORD=...` e `ISSABEL_ADMIN_PASSWORD=...` se lee una sola vez y se borra
 antes de aplicar las contraseñas (nunca en argv ni en el journal); un archivo con otro dueño o

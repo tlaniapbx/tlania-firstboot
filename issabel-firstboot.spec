@@ -64,6 +64,8 @@ install -D -m 0644 amportal-reload.service $RPM_BUILD_ROOT%{_prefix}/lib/systemd
 # marcador: contraseñas aún sin definir (lo crea %post, lo borra el primer arranque)
 mkdir -p $RPM_BUILD_ROOT/var/lib/issabel-firstboot
 touch $RPM_BUILD_ROOT/var/lib/issabel-firstboot/pending
+touch $RPM_BUILD_ROOT/var/lib/issabel-firstboot/firewall-pending
+touch $RPM_BUILD_ROOT/var/lib/issabel-firstboot/installamp-attempts
 cp change-passwords issabel-admin-passwords $RPM_BUILD_ROOT/usr/bin/
 cp generate_self_signed.sh $RPM_BUILD_ROOT/usr/local/sbin
 mv compat-dbscripts/ $RPM_BUILD_ROOT/usr/share/issabel-firstboot/
@@ -152,6 +154,8 @@ rm -rf $RPM_BUILD_ROOT
 %attr(0644, root, root) %{_prefix}/lib/systemd/system/amportal-reload.service
 %dir %attr(0700, root, root) /var/lib/issabel-firstboot
 %ghost /var/lib/issabel-firstboot/pending
+%ghost /var/lib/issabel-firstboot/firewall-pending
+%ghost /var/lib/issabel-firstboot/installamp-attempts
 %dir %{_localstatedir}/spool/issabel-mysqldbscripts/
 /usr/share/issabel-firstboot/compat-dbscripts/02-asteriskuser-password.sql
 /usr/bin/change-passwords
@@ -194,6 +198,26 @@ rm -rf $RPM_BUILD_ROOT
 - issabel-firstboot.service wants mariadb.service and asterisk.service:
   install_amp needs both running and on a fresh install asterisk.service may
   not be enabled yet.
+- First boot firewall hand-over has no moment without filtering: fwconfig
+  --load refuses to load while firewalld runs, so a temporary nftables guard
+  table (established traffic and loopback only) is installed first; then
+  firewalld stops, the rules load and are verified (fwconfig --isactive), and
+  only then firewalld is disabled and the guard removed. On failure firewalld
+  is started again and the guard stays until firewall-cmd --state reports
+  running (systemctl start returns before firewalld loads its rules), or until
+  the next boot if firewalld does not come back.
+- issabel-admin-passwords --init and --cli init fail (exit 1, no password
+  set) when the deferred install_amp fails, so issabel-firstboot keeps its
+  markers and does not activate the firewall.
+- The first boot steps are retried separately: once the passwords are set
+  /var/lib/issabel-firstboot/pending gives way to firewall-pending, so a
+  failed firewall step is retried on the next boot without the password step.
+- The deferred install_amp is retried at boot at most 3 times (failures
+  counted in /var/lib/issabel-firstboot/installamp-attempts); then the unit
+  is skipped (ExecCondition issabel-firstboot --needed), the reason is logged
+  to the journal and /installamp is left for the administrator.
+- issabel-admin-passwords runs install_amp with proc_open() and an argv
+  array: PHP >= 7.4, fine on EL10 (8.3/8.4/8.5).
 
 * Wed Nov 18 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-6
 - issabel-firstboot.service shows its dialogs on tty1 before the login

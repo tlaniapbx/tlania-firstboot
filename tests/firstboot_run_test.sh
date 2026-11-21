@@ -5,8 +5,16 @@
 #    removed, and no password reaches argv or the output (the journal or the console);
 #  - an unsafe answers file is removed unused and the dialogs (--init) run instead;
 #  - on a first boot (pending marker) the product firewall replaces firewalld in the same
-#    step, as Security > Firewall > Activate FireWall does; if loading fails, firewalld comes
-#    back so the system is never left without a firewall;
+#    step, as Security > Firewall > Activate FireWall does, with no moment without filtering:
+#    a temporary nftables guard table holds while firewalld stops and the rules load, the
+#    rules are verified (fwconfig --isactive) before firewalld is disabled, and if loading
+#    fails firewalld comes back;
+#  - the steps are retried separately: once the passwords are set the pending marker gives way
+#    to firewall-pending, so a later boot retries only the firewall (never the dialogs);
+#  - a failed password/install step (non-zero exit) keeps every marker and leaves the firewall
+#    alone;
+#  - --needed (ExecCondition of the unit) says whether there is work: a deferred install_amp
+#    that already failed 3 times (installamp-attempts) is no longer a reason to run;
 #  - a run only for the deferred install_amp (/installamp, no pending marker: an installed
 #    system) never touches the firewall.
 # Runs the script against stub commands; any user.
@@ -20,7 +28,7 @@ bad() { fail=$((fail+1)); echo "FAIL $*"; }
 
 mkdir -p "$tmp/bin" "$tmp/lib"
 # every stub appends "<name> <argv>" to $LOG
-for c in systemctl sqlite3 dmesg; do
+for c in systemctl sqlite3 dmesg logger; do
     printf '#!/bin/bash\necho "%s $*" >> "$LOG"\nexit 0\n' "$c" > "$tmp/bin/$c"
 done
 cat > "$tmp/bin/admin-passwords" <<'EOF'
@@ -29,36 +37,56 @@ echo "passwords $*" >> "$LOG"
 echo "env maria=${ISSABEL_MARIADB_PASSWORD-<unset>} admin=${ISSABEL_ADMIN_PASSWORD-<unset>}" >> "$LOG"
 exit "${PW_RC:-0}"
 EOF
+# --isactive: active once --load succeeded (FW_ACTIVE_RC forces it); FW_LOAD_INACTIVE: --load
+# exits 0 but the rules are not there
 cat > "$tmp/bin/fwconfig" <<'EOF'
 #!/bin/bash
 echo "fwconfig $*" >> "$LOG"
-case $1 in --isactive) exit "${FW_ACTIVE_RC:-1}" ;; --load) exit "${FW_LOAD_RC:-0}" ;; esac
+case $1 in
+    --isactive) [ -n "${FW_ACTIVE_RC:-}" ] && exit "$FW_ACTIVE_RC"; [ -e "$FW_STATE" ]; exit ;;
+    --load) rc=${FW_LOAD_RC:-0}; [ "$rc" = 0 ] && [ -z "${FW_LOAD_INACTIVE:-}" ] && touch "$FW_STATE"; exit "$rc" ;;
+esac
 exit 0
+EOF
+# nft: logs argv, and for "-f -" the first table of the ruleset read on stdin; NFT_RC fails it
+cat > "$tmp/bin/nft" <<'EOF'
+#!/bin/bash
+if [ "$*" = "-f -" ]; then echo "nft -f - $(grep -o 'table inet [a-z_]* {' | head -1)" >> "$LOG"
+else echo "nft $*" >> "$LOG"; fi
+exit "${NFT_RC:-0}"
 EOF
 printf '#!/bin/bash\necho "amportal $*" >> "$LOG"\n' > "$tmp/bin/amportal"
 chmod +x "$tmp/bin/"*
+# firewall-cmd --state: "running" once firewalld loaded its rules (FWCMD_STATE overrides)
+printf '#!/bin/bash\necho "firewall-cmd $*" >> "$LOG"\nst=${FWCMD_STATE:-running}; echo "$st"\n[ "$st" = running ]\n' \
+    > "$tmp/bin/firewall-cmd"
+chmod +x "$tmp/bin/firewall-cmd"
 
-answers=$tmp/etc/answers; pending=$tmp/lib/pending
+answers=$tmp/etc/answers; pending=$tmp/lib/pending; fwpending=$tmp/lib/firewall-pending
+installamp=$tmp/installamp; attempts=$tmp/lib/installamp-attempts
 mkdir -p "$tmp/etc"
-run() {
-    : > "$tmp/log"
-    out=$(LOG="$tmp/log" PATH="$tmp/bin:$PATH" ISSABEL_FIRSTBOOT_ANSWERS="$answers" \
-        ISSABEL_FIRSTBOOT_PENDING="$pending" ISSABEL_ADMIN_PASSWORDS="$tmp/bin/admin-passwords" \
+run() { # [arguments of issabel-firstboot]
+    : > "$tmp/log"; rm -f "$tmp/fw-loaded"
+    out=$(LOG="$tmp/log" FW_STATE="$tmp/fw-loaded" PATH="$tmp/bin:$PATH" ISSABEL_FIRSTBOOT_ANSWERS="$answers" \
+        ISSABEL_FIRSTBOOT_PENDING="$pending" ISSABEL_FIRSTBOOT_FW_PENDING="$fwpending" \
+        ISSABEL_INSTALLAMP_MARKER="$installamp" ISSABEL_INSTALLAMP_ATTEMPTS="$attempts" \
+        ISSABEL_ADMIN_PASSWORDS="$tmp/bin/admin-passwords" \
         ISSABEL_FWCONFIG="$tmp/bin/fwconfig" ISSABEL_IPTABLES_DB="$tmp/iptables.db" \
-        ISSABEL_AMPORTAL="$tmp/bin/amportal" bash "$script" 2>&1 < /dev/null)
+        ISSABEL_AMPORTAL="$tmp/bin/amportal" ISSABEL_FIREWALLD_WAIT=1 bash "$script" "$@" 2>&1 < /dev/null)
     rc=$?
     log=$(cat "$tmp/log")
 }
+reset() { rm -f "$pending" "$fwpending" "$installamp" "$attempts"; }
 answers_file() { # <mode>
     printf 'ISSABEL_MARIADB_PASSWORD=Maria.Pw-1\r\nISSABEL_ADMIN_PASSWORD=Admin Pw_2\n' > "$answers"
     chmod "$1" "$answers"
 }
-line_no() { grep -n -F -- "$1" <<< "$log" | head -1 | cut -d: -f1; }
+line_no() { grep -n -x -F -- "$1" <<< "$log" | head -1 | cut -d: -f1; }
 
 [ -f "$script" ] && ok "first boot script exists" || bad "no $script"
 
 # 1. answers file, first boot
-answers_file 600; touch "$pending"; run
+reset; answers_file 600; touch "$pending"; run
 [ "$rc" = 0 ] && ok "answers run exits 0" || bad "answers run rc $rc: $out"
 grep -qx 'passwords --cli init' <<< "$log" && ok "issabel-admin-passwords --cli init (no password in argv)" \
     || bad "admin-passwords call: $(grep passwords <<< "$log")"
@@ -67,61 +95,124 @@ grep -qx 'env maria=Maria.Pw-1 admin=Admin Pw_2' <<< "$log" && ok "passwords in 
 [ ! -e "$answers" ] && ok "answers file removed" || bad "answers file left"
 grep -qE 'Maria\.Pw|Admin Pw' <<< "$out" && bad "a password in the output: $out" || ok "no password in the output"
 grep -v '^env ' <<< "$log" | grep -qE 'Maria\.Pw|Admin Pw' && bad "a password in some argv" || ok "no password in any argv"
-grep -qx 'systemctl disable --now firewalld.service' <<< "$log" && ok "firewalld disabled" || bad "firewalld not disabled"
+grep -qx 'systemctl disable firewalld.service' <<< "$log" && ok "firewalld disabled" || bad "firewalld not disabled"
 grep -qx 'sqlite3 '"$tmp"'/iptables.db UPDATE tmp_execute SET first_time = 0' <<< "$log" \
     && ok "firewall marked active (first_time = 0)" || bad "first_time not cleared"
 grep -qx 'fwconfig --load' <<< "$log" && ok "fwconfig --load" || bad "no fwconfig --load"
-a=$(line_no 'systemctl disable --now firewalld.service'); b=$(line_no 'fwconfig --load'); p=$(line_no 'passwords --cli init')
-[ -n "$a" ] && [ -n "$b" ] && [ -n "$p" ] && [ "$p" -lt "$a" ] && [ "$a" -lt "$b" ] \
-    && ok "order: passwords, firewalld off, nftables firewall load" || bad "order wrong:\n$log"
+p=$(line_no 'passwords --cli init'); g=$(line_no 'nft -f - table inet issabel_firstboot_guard {')
+s=$(line_no 'systemctl stop firewalld.service'); l=$(line_no 'fwconfig --load')
+v=$(grep -n -x 'fwconfig --isactive' <<< "$log" | tail -1 | cut -d: -f1)
+d=$(line_no 'systemctl disable firewalld.service'); x=$(line_no 'nft delete table inet issabel_firstboot_guard')
+[ -n "$p" ] && [ -n "$g" ] && [ -n "$s" ] && [ -n "$l" ] && [ -n "$v" ] && [ -n "$d" ] && [ -n "$x" ] \
+    && [ "$p" -lt "$g" ] && [ "$g" -lt "$s" ] && [ "$s" -lt "$l" ] && [ "$l" -lt "$v" ] && [ "$v" -lt "$d" ] \
+    && [ "$d" -lt "$x" ] \
+    && ok "order: passwords, guard table, firewalld stopped, rules loaded and verified, firewalld disabled, guard removed" \
+    || bad "order wrong:
+$log"
+grep -q 'disable --now firewalld' <<< "$log" && bad "firewalld stopped without a guard" || ok "firewalld never stopped without the guard"
 grep -qx 'sqlite3 '"$tmp"'/iptables.db UPDATE tmp_execute SET exec_in_sys = 1' <<< "$log" \
     && ok "rules marked executed (exec_in_sys = 1)" || bad "exec_in_sys not set"
 grep -qx 'systemctl enable issabel-firewall.service' <<< "$log" && ok "issabel-firewall enabled" || bad "issabel-firewall not enabled"
-[ ! -e "$pending" ] && ok "pending marker removed after success" || bad "pending marker left"
+[ ! -e "$pending" ] && [ ! -e "$fwpending" ] && ok "pending markers removed after success" || bad "pending marker left"
 grep -q '^dmesg -D' <<< "$log" && grep -q '^dmesg -E' <<< "$log" && ok "kernel messages off during the dialogs, back on" \
     || bad "dmesg -D/-E missing"
 
 # 2. unsafe answers file (group/other readable): removed unused, dialogs instead
-answers_file 644; touch "$pending"; run
+reset; answers_file 644; touch "$pending"; run
 [ ! -e "$answers" ] && ok "unsafe answers file removed" || bad "unsafe answers file left"
 grep -qx 'passwords --init' <<< "$log" && ! grep -q 'Maria' <<< "$log" && ok "unsafe file not used: --init dialogs" \
     || bad "unsafe file used: $log"
 
 # 3. incomplete answers file: removed, dialogs
-printf 'ISSABEL_ADMIN_PASSWORD=x\n' > "$answers"; chmod 600 "$answers"; touch "$pending"; run
+reset; printf 'ISSABEL_ADMIN_PASSWORD=x\n' > "$answers"; chmod 600 "$answers"; touch "$pending"; run
 [ ! -e "$answers" ] && grep -qx 'passwords --init' <<< "$log" && ok "incomplete answers: removed, dialogs" \
     || bad "incomplete answers: $log"
 
 # 4. no answers file: interactive
-touch "$pending"; run
+reset; touch "$pending"; run
 grep -qx 'passwords --init' <<< "$log" && ok "no answers file: --init dialogs" || bad "no answers: $log"
 
 # 5. passwords fail: pending marker kept, firewall untouched
-touch "$pending"; PW_RC=1 run
-[ "$rc" != 0 ] && [ -e "$pending" ] && ok "failed passwords: rc != 0 and marker kept" || bad "failed passwords: rc $rc"
-grep -q 'fwconfig --load\|firewalld' <<< "$log" && bad "firewall changed after a failed password step" \
+reset; touch "$pending"; PW_RC=1 run
+[ "$rc" != 0 ] && [ -e "$pending" ] && [ ! -e "$fwpending" ] && ok "failed passwords: rc != 0 and marker kept" \
+    || bad "failed passwords: rc $rc"
+grep -q 'fwconfig --load\|firewalld\|^nft' <<< "$log" && bad "firewall changed after a failed password step" \
     || ok "failed passwords: firewall untouched"
 
-# 6. firewall load fails: firewalld back, flag reset, marker kept (retried next boot)
-touch "$pending"; FW_LOAD_RC=1 run
-grep -qx 'systemctl enable --now firewalld.service' <<< "$log" && ok "failed load: firewalld enabled again" \
+# 5b. a failed deferred install_amp (non-zero exit of the password step) keeps both markers
+reset; touch "$pending" "$installamp"; PW_RC=1 run
+[ "$rc" != 0 ] && [ -e "$pending" ] && [ -e "$installamp" ] && [ ! -e "$fwpending" ] \
+    && ! grep -q 'fwconfig --load\|firewalld' <<< "$log" && ok "failed install: markers kept, firewall untouched" \
+    || bad "failed install: rc $rc $log"
+
+# 6. firewall load fails: firewalld back, flag reset, only the firewall step is left for the
+#    next boot (passwords done), and that retry runs no password step
+reset; touch "$pending"; FW_LOAD_RC=1 run
+grep -qx 'systemctl enable --now firewalld.service' <<< "$log" && ok "failed load: firewalld started again" \
     || bad "failed load: firewalld not restored"
+grep -qx 'systemctl disable firewalld.service' <<< "$log" && bad "failed load: firewalld disabled" \
+    || ok "failed load: firewalld never disabled"
 grep -qx 'sqlite3 '"$tmp"'/iptables.db UPDATE tmp_execute SET first_time = 1' <<< "$log" \
     && ok "failed load: first_time back to 1" || bad "failed load: flag not reset"
-[ "$rc" != 0 ] && [ -e "$pending" ] && ok "failed load: rc != 0, marker kept" || bad "failed load: rc $rc"
+a=$(line_no 'systemctl enable --now firewalld.service'); w=$(line_no 'firewall-cmd --state')
+x=$(line_no 'nft delete table inet issabel_firstboot_guard')
+[ -n "$a" ] && [ -n "$w" ] && [ -n "$x" ] && [ "$a" -lt "$w" ] && [ "$w" -lt "$x" ] \
+    && ok "failed load: guard removed only after firewalld runs with its rules (firewall-cmd --state)" \
+    || bad "failed load: guard: $log"
+[ "$rc" != 0 ] && [ ! -e "$pending" ] && [ -e "$fwpending" ] && ok "failed load: rc != 0, only firewall-pending left" \
+    || bad "failed load: rc $rc pending=$([ -e "$pending" ] && echo y) fw=$([ -e "$fwpending" ] && echo y)"
+run
+grep -q '^passwords' <<< "$log" && bad "firewall retry ran the password step: $log" || ok "firewall retry: no password step"
+grep -qx 'fwconfig --load' <<< "$log" && [ "$rc" = 0 ] && [ ! -e "$fwpending" ] \
+    && ok "firewall retry: rules loaded, firewall-pending removed" || bad "firewall retry: rc $rc $log"
+
+# 6b. --load exits 0 but the rules are not active: handled as a failed load
+reset; touch "$pending"; FW_LOAD_INACTIVE=1 run
+grep -qx 'systemctl enable --now firewalld.service' <<< "$log" && ! grep -qx 'systemctl disable firewalld.service' <<< "$log" \
+    && [ "$rc" != 0 ] && ok "unverified rules: firewalld kept" || bad "unverified rules: $log"
+
+# 6c. the guard cannot be installed: firewalld is not touched at all
+reset; touch "$pending"; NFT_RC=1 run
+grep -q '^systemctl .*firewalld\|fwconfig --load' <<< "$log" && bad "no guard: firewalld touched: $log" \
+    || ok "no guard: firewalld and rules untouched"
+[ "$rc" != 0 ] && [ -e "$fwpending" ] && ok "no guard: firewall retried on the next boot" || bad "no guard: rc $rc"
+
+# 6d. firewalld does not come back (or never loads its rules): the guard stays (fail closed
+#     until the next boot)
+reset; touch "$fwpending"; FWCMD_STATE='not running' FW_LOAD_RC=1 run
+grep -q 'nft delete table' <<< "$log" && bad "guard removed with no firewalld: $log" || ok "firewalld down: guard kept"
+[ "$(grep -c '^firewall-cmd --state' <<< "$log")" = 2 ] && ok "firewalld down: waited ISSABEL_FIREWALLD_WAIT seconds" \
+    || bad "firewall-cmd polls: $(grep -c '^firewall-cmd --state' <<< "$log")"
 
 # 7. firewall already active: not reloaded
-touch "$pending"; FW_ACTIVE_RC=0 run
+reset; touch "$pending"; FW_ACTIVE_RC=0 run
 grep -q 'fwconfig --load\|firewalld' <<< "$log" && bad "active firewall reloaded" || ok "active firewall left alone"
 
 # 8. installed system, only the deferred install_amp (no pending marker): firewall untouched
-rm -f "$pending"; run
+reset; touch "$installamp"; run
 grep -qx 'passwords --init' <<< "$log" && ok "deferred install_amp run: --init (runs install_amp)" || bad "no --init: $log"
 grep -q 'fwconfig\|firewalld' <<< "$log" && bad "installed system: firewall touched" || ok "installed system: firewall untouched"
 
-# 9. issabel-security not installed: passwords only
-touch "$pending"; rm -f "$tmp/bin/fwconfig"; run
-[ "$rc" = 0 ] && [ ! -e "$pending" ] && ok "without issabel-security: passwords only, done" || bad "without fwconfig: rc $rc"
+# 9. --needed (ExecCondition): 0 = work to do, 1 = nothing (the unit is skipped)
+reset; run --needed; [ "$rc" = 1 ] && ok "--needed: nothing pending -> 1" || bad "--needed idle rc $rc"
+for m in "$pending" "$fwpending" "$installamp"; do
+    reset; touch "$m"; run --needed
+    [ "$rc" = 0 ] && ok "--needed: $(basename "$m") -> 0" || bad "--needed $(basename "$m") rc $rc"
+done
+reset; touch "$installamp"; echo 2 > "$attempts"; run --needed
+[ "$rc" = 0 ] && ok "--needed: install_amp failed twice -> retried" || bad "--needed 2 attempts rc $rc"
+echo 3 > "$attempts"; run --needed
+[ "$rc" = 1 ] && grep -q '^logger .*not retried at boot' <<< "$log" && [ -e "$installamp" ] \
+    && ok "--needed: install_amp failed 3 times -> 1, logged to the journal, marker kept" \
+    || bad "--needed 3 attempts rc $rc: $log"
+grep -q '^passwords\|^fwconfig\|^systemctl' <<< "$log" && bad "--needed ran a step: $log" || ok "--needed runs no step"
+touch "$pending"; run --needed
+[ "$rc" = 0 ] && ok "--needed: passwords still pending after an abandoned install -> 0" || bad "rc $rc"
+
+# 10. issabel-security not installed: passwords only
+reset; touch "$pending"; rm -f "$tmp/bin/fwconfig"; run
+[ "$rc" = 0 ] && [ ! -e "$pending" ] && [ ! -e "$fwpending" ] && ok "without issabel-security: passwords only, done" \
+    || bad "without fwconfig: rc $rc"
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

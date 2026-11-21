@@ -5,7 +5,9 @@
 # The first boot dialogs must use the console they own: "chvt 2" made logind start a getty
 # on tty2 whose vhangup killed the service (SIGHUP) before any password dialog appeared.
 # The unit runs only while there is something to do: passwords not set yet (pending marker)
-# or install_amp deferred by the issabelPBX package (/installamp).
+# or install_amp deferred by the issabelPBX package (/installamp), or the firewall step left
+# over (firewall-pending); ExecCondition (issabel-firstboot --needed) skips it once install_amp
+# was abandoned after 3 failures, so the unit does not run on every boot forever.
 root=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 spec=$root/issabel-firstboot.spec
 unitf=$root/issabel-firstboot.service
@@ -22,6 +24,9 @@ check "no SysV script, chkconfig or init.d in the spec" '! grep -v "^[[:space:]]
 check "units in %files" 'grep -q "^%attr(0644, root, root) %{_prefix}/lib/systemd/system/issabel-firstboot.service$" <<< "$files" && grep -q "^%attr(0644, root, root) %{_prefix}/lib/systemd/system/amportal-reload.service$" <<< "$files"'
 check "first boot script in %files (0755)" 'grep -q "^%attr(0755, root, root) %{_libexecdir}/issabel-firstboot$" <<< "$files"'
 check "pending marker owned (%ghost)" 'grep -q "^%ghost /var/lib/issabel-firstboot/pending$" <<< "$files"'
+check "firewall-pending and installamp-attempts owned (%ghost)" 'grep -q "^%ghost /var/lib/issabel-firstboot/firewall-pending$" <<< "$files" && grep -q "^%ghost /var/lib/issabel-firstboot/installamp-attempts$" <<< "$files"'
+check "runs also for the firewall step alone" 'grep -qx "ConditionPathExists=|/var/lib/issabel-firstboot/firewall-pending" <<< "$unit"'
+check "skipped when nothing is due (ExecCondition --needed)" 'grep -qx "ExecCondition=/usr/libexec/issabel-firstboot --needed" <<< "$unit"'
 check "oneshot" 'grep -qx "Type=oneshot" <<< "$unit"'
 check "runs the packaged script" 'grep -qx "ExecStart=/usr/libexec/issabel-firstboot" <<< "$unit"'
 check "runs while passwords are pending or install_amp is deferred" 'grep -qx "ConditionPathExists=|/var/lib/issabel-firstboot/pending" <<< "$unit" && grep -qx "ConditionPathExists=|/installamp" <<< "$unit"'
@@ -40,6 +45,7 @@ if command -v systemd-analyze >/dev/null 2>&1; then
     printf '#!/bin/sh\n' > "$t/stub"; chmod +x "$t/stub"
     for u in "$unitf" "$reloadf"; do
         sed -e "s|^ExecStart=/usr/libexec/issabel-firstboot|ExecStart=$t/stub|" \
+            -e "s|^ExecCondition=/usr/libexec/issabel-firstboot|ExecCondition=$t/stub|" \
             -e "s|^ExecStart=/usr/sbin/amportal|ExecStart=$t/stub|" "$u" > "$t/$(basename "$u")"
     done
     out=$(cd "$t" && systemd-analyze verify "$t/issabel-firstboot.service" "$t/amportal-reload.service" 2>&1)

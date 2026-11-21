@@ -390,7 +390,10 @@ if (!function_exists('action_installIssabelPBX')) {
 } else {
     $GLOBALS['g_cli_mode'] = TRUE;      // dialog_infobox prints instead of running dialog(1)
     $marker = "$scratch/installamp"; $ampLog = "$scratch/amp.log"; $ampOut = "$scratch/install.log";
-    $amp = "$scratch/install_amp";
+    $amp = "$scratch/install_amp"; $attempts = "$scratch/fb/installamp-attempts";
+    // the default paths of the deferred install, never the real /installamp of this machine
+    $GLOBALS['g_installamp'] = array('marker' => $marker, 'install_amp' => $amp, 'log' => $ampOut,
+        'attempts' => $attempts, 'max' => 3);
     file_put_contents($amp, "#!/bin/sh\nprintf 'ARGV %s\\n' \"\$*\" >> ".escapeshellarg($ampLog)."\n"
         ."printf 'PASS %s\\n' \"\${IPBX_INSTALL_DBPASS-<unset>}\" >> ".escapeshellarg($ampLog)."\n"
         ."echo install_amp output\nexit \${AMP_RC:-0}\n");
@@ -416,7 +419,57 @@ if (!function_exists('action_installIssabelPBX')) {
     @unlink($ampLog); putenv('AMP_RC=0');
     ob_start(); $r = action_installIssabelPBX('en;touch /x', $marker, $amp, $ampOut); ob_end_clean();
     check(strpos(read_log($ampLog), "--language=en\n") !== FALSE, 'an invalid language falls back to en');
-    @unlink($marker); @unlink("$etc/issabel.conf"); $GLOBALS['g_cli_mode'] = FALSE;
+
+    // bounded retry: every failure is counted; after 3 the boot no longer runs install_amp
+    // (the marker stays for the administrator) and a success clears the counter
+    @unlink($attempts); touch($marker); putenv('AMP_RC=1');
+    for ($i = 0; $i < 3; $i++) { ob_start(); action_installIssabelPBX('en'); ob_end_clean(); }
+    check(trim((string)@file_get_contents($attempts)) === '3' && file_exists($marker),
+        'three failed install_amp runs are counted (installamp-attempts), marker kept');
+    @unlink($ampLog);
+    ob_start(); $r = action_installIssabelPBX('en'); $o = ob_get_clean();
+    check($r === TRUE && !file_exists($ampLog) && file_exists($marker),
+        'after 3 failures install_amp is not run again and the marker is left for the administrator');
+    check(strpos($o, 'not retried') !== FALSE && strpos($o, $attempts) !== FALSE,
+        'the give-up message names the attempts file to remove for a new try');
+    file_put_contents($attempts, "1\n"); putenv('AMP_RC=0');
+    ob_start(); $r = action_installIssabelPBX('en'); ob_end_clean();
+    check($r === TRUE && !file_exists($marker) && !file_exists($attempts),
+        'a successful install_amp removes the marker and the attempts counter');
+
+    // --cli init and --init stop (FALSE, exit 1) when the deferred install_amp fails: no password
+    // is applied and issabel-firstboot keeps its markers for the next boot
+    $GLOBALS['langs'] = array('ipbxLang' => 'en');
+    // a JWT secret already present: nothing to save (saving chowns to asterisk, root only)
+    $jwt = 'pbxapijwtsecret='.base64_encode(str_repeat('k', 32))."\n";
+    file_put_contents("$etc/issabel.conf", $jwt); @unlink("$scratch/mariadb.log"); @unlink($attempts);
+    touch($marker); putenv('AMP_RC=1');
+    putenv('ISSABEL_MARIADB_PASSWORD=Maria.Pw-1'); putenv('ISSABEL_ADMIN_PASSWORD=Admin.Pw-2');
+    ob_start(); $r = action_cliPasswords(array(array(), array('init'))); ob_end_clean();
+    putenv('ISSABEL_MARIADB_PASSWORD'); putenv('ISSABEL_ADMIN_PASSWORD');
+    check($r === FALSE, '--cli init fails when the deferred install_amp fails');
+    check(read_log("$scratch/mariadb.log") === '' && strpos((string)@file_get_contents("$etc/issabel.conf"), 'mysqlrootpwd') === FALSE,
+        '--cli init applies no password after a failed install_amp');
+    check(file_exists($marker), '--cli init keeps /installamp after a failed install_amp');
+    // installed system (passwords already set): both used to go on to die() with exit 0
+    register_shutdown_function(function () {
+        if (empty($GLOBALS['in_action'])) return;
+        print "FAIL: {$GLOBALS['in_action']} ended the process (exit 0) after a failed install_amp\n";
+        exit(1);
+    });
+    foreach (array('--cli init' => array(array(), array('init', 'Maria.Pw-1', 'Admin.Pw-2')),
+                   '--init' => NULL) as $sAction => $aOpt) {
+        file_put_contents("$etc/issabel.conf", $jwt."mysqlrootpwd=Root.Pw-9\n"); touch($marker);
+        $GLOBALS['in_action'] = $sAction;
+        ob_start();
+        $r = is_null($aOpt) ? action_initPasswords(array()) : action_cliPasswords($aOpt);
+        ob_end_clean();
+        $GLOBALS['in_action'] = NULL;
+        check($r === FALSE && file_exists($marker),
+            "$sAction on an installed system fails (exit 1) and keeps /installamp when install_amp fails");
+    }
+    @unlink($marker); @unlink($attempts); @unlink("$etc/issabel.conf"); $GLOBALS['g_cli_mode'] = FALSE;
+    putenv('AMP_RC');
 }
 // --cli init (answers file of first boot) does the first-boot work of --init too
 $cliInit = substr($src, strpos($src, 'case "init":'), 1500);
