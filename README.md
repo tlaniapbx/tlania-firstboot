@@ -72,7 +72,7 @@ se desactiva solo cuando las reglas están verificadas. Si las reglas no cargan,
 arrancar. Cada paso conserva su marcador hasta terminar bien, así un arranque posterior reintenta
 solo el paso que falló (nunca los diálogos de contraseñas ya fijadas). Sin diálogos: un archivo de respuestas
 `/etc/tlania-firstboot.answers` (root, modo `0600`) con las líneas
-`TLANIA_MARIADB_PASSWORD=...` e `TLANIA_ADMIN_PASSWORD=...` se lee una sola vez y se borra
+`TLANIA_MARIADB_PASSWORD=...` y `TLANIA_ADMIN_PASSWORD=...` se lee una sola vez y se borra
 antes de aplicar las contraseñas (nunca en argv ni en el journal); un archivo con otro dueño o
 modo se borra sin usarse y se muestran los diálogos.
 
@@ -113,7 +113,7 @@ GPLv2 o posterior. Texto oficial del aviso de licencia:
 >along with this program; if not, write to the Free Software
 >Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 - `tlania-admin-passwords --cli init` (sin argumentos) toma las contraseñas de
-  `TLANIA_MARIADB_PASSWORD` e `TLANIA_ADMIN_PASSWORD`, para que no queden visibles en `ps`.
+  `TLANIA_MARIADB_PASSWORD` y `TLANIA_ADMIN_PASSWORD`, para que no queden visibles en `ps`.
 - El servicio `tlania-firstboot` muestra los diálogos de contraseñas en `tty1`, antes del login
   (con `chvt 2` el getty de esa terminal lo mataba con SIGHUP y los diálogos no aparecían).
 

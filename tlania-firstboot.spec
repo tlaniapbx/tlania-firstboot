@@ -98,7 +98,6 @@ if [ $1 -eq 1 ] ; then
 		if [ ! -e /etc/tlania.conf ] ; then
 			echo "Installing in active system - creating empty /etc/tlania.conf"
                         touch /etc/tlania.conf
-			#echo "mysqlrootpwd=iSsAbEl.2o17" >> /etc/tlania.conf
 		fi
                 if [ -f /etc/tlania.conf  ] ; then
                         grep 'cyrususerpwd' /etc/tlania.conf &> /dev/null
@@ -117,7 +116,6 @@ if [ $1 -eq 2 ] ; then
 	if [ ! -e /etc/tlania.conf ] ; then
 		echo "Updating in active system -  creating empty /etc/tlania.conf"
                 touch /etc/tlania.conf
-		#echo "mysqlrootpwd=iSsAbEl.2o17" >> /etc/tlania.conf
 	fi
 	if [ -f /etc/tlania.conf  ] ; then
 		grep 'cyrususerpwd' /etc/tlania.conf &> /dev/null
