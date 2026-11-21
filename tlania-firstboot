@@ -1,20 +1,20 @@
 #!/bin/bash
 #
-# issabel-firstboot: first boot step of an Issabel system, run by issabel-firstboot.service on
+# tlania-firstboot: first boot step of a Tlania system, run by tlania-firstboot.service on
 # tty1 while there is something to do (--needed, its ExecCondition): passwords not set yet
-# (/var/lib/issabel-firstboot/pending, created by the package), the firewall step left over
-# (/var/lib/issabel-firstboot/firewall-pending) or install_amp deferred by the issabelPBX package
+# (/var/lib/tlania-firstboot/pending, created by the package), the firewall step left over
+# (/var/lib/tlania-firstboot/firewall-pending) or install_amp deferred by the tlaniaPBX package
 # (/installamp) and not yet abandoned.
 #
-#  1. issabel-admin-passwords runs the deferred install_amp and sets the MariaDB root and web
+#  1. tlania-admin-passwords runs the deferred install_amp and sets the MariaDB root and web
 #     admin passwords: with the dialogs (--init) or, when the answers file exists, without
-#     them (--cli init). The answers file (/etc/issabel-firstboot.answers, owned by root,
-#     mode 0600, lines ISSABEL_MARIADB_PASSWORD=... and ISSABEL_ADMIN_PASSWORD=...) is read
+#     them (--cli init). The answers file (/etc/tlania-firstboot.answers, owned by root,
+#     mode 0600, lines TLANIA_MARIADB_PASSWORD=... and TLANIA_ADMIN_PASSWORD=...) is read
 #     once and removed before the passwords are applied; they travel in the environment of
-#     issabel-admin-passwords only, never in argv or in this script's output. A failed
+#     tlania-admin-passwords only, never in argv or in this script's output. A failed
 #     install_amp fails the step (no password set); after 3 failed install_amp runs
 #     (installamp-attempts) it is no longer run at boot and /installamp stays for the admin.
-#  2. On a first boot the Issabel firewall (nftables table inet issabel, issabel-security)
+#  2. On a first boot the Tlania firewall (nftables table inet tlania, tlania-security)
 #     replaces firewalld, as Security > Firewall > Activate FireWall does: a new system is never
 #     left without firewall nor with the PBX ports closed. fwconfig --load refuses to load the
 #     rules while firewalld runs, so a temporary guard table (established traffic and loopback
@@ -23,22 +23,22 @@
 # Each step keeps its own marker until it succeeds (pending -> firewall-pending -> none), so a
 # later boot retries only the step that failed.
 set -u
-ANSWERS=${ISSABEL_FIRSTBOOT_ANSWERS:-/etc/issabel-firstboot.answers}
-PENDING=${ISSABEL_FIRSTBOOT_PENDING:-/var/lib/issabel-firstboot/pending}
-FW_PENDING=${ISSABEL_FIRSTBOOT_FW_PENDING:-/var/lib/issabel-firstboot/firewall-pending}
-INSTALLAMP=${ISSABEL_INSTALLAMP_MARKER:-/installamp}
-# same counter and limit as action_installIssabelPBX() in issabel-admin-passwords
-INSTALLAMP_ATTEMPTS=${ISSABEL_INSTALLAMP_ATTEMPTS:-/var/lib/issabel-firstboot/installamp-attempts}
+ANSWERS=${TLANIA_FIRSTBOOT_ANSWERS:-/etc/tlania-firstboot.answers}
+PENDING=${TLANIA_FIRSTBOOT_PENDING:-/var/lib/tlania-firstboot/pending}
+FW_PENDING=${TLANIA_FIRSTBOOT_FW_PENDING:-/var/lib/tlania-firstboot/firewall-pending}
+INSTALLAMP=${TLANIA_INSTALLAMP_MARKER:-/installamp}
+# same counter and limit as action_installTlaniaPBX() in tlania-admin-passwords
+INSTALLAMP_ATTEMPTS=${TLANIA_INSTALLAMP_ATTEMPTS:-/var/lib/tlania-firstboot/installamp-attempts}
 INSTALLAMP_MAX=3
-GUARD='inet issabel_firstboot_guard'
-ADMIN_PASSWORDS=${ISSABEL_ADMIN_PASSWORDS:-/usr/bin/issabel-admin-passwords}
-FWCONFIG=${ISSABEL_FWCONFIG:-/usr/share/issabel/privileged/fwconfig}
-IPTABLES_DB=${ISSABEL_IPTABLES_DB:-/var/www/db/iptables.db}
-AMPORTAL=${ISSABEL_AMPORTAL:-/usr/sbin/amportal}
-FIREWALLD_WAIT=${ISSABEL_FIREWALLD_WAIT:-60}   # seconds for a restarted firewalld to load its rules
+GUARD='inet tlania_firstboot_guard'
+ADMIN_PASSWORDS=${TLANIA_ADMIN_PASSWORDS:-/usr/bin/tlania-admin-passwords}
+FWCONFIG=${TLANIA_FWCONFIG:-/usr/share/tlania/privileged/fwconfig}
+IPTABLES_DB=${TLANIA_IPTABLES_DB:-/var/www/db/iptables.db}
+AMPORTAL=${TLANIA_AMPORTAL:-/usr/sbin/amportal}
+FIREWALLD_WAIT=${TLANIA_FIREWALLD_WAIT:-60}   # seconds for a restarted firewalld to load its rules
 
 # to the console (tty1) and to the journal
-log() { echo "issabel-firstboot: $*"; logger -t issabel-firstboot -- "$*" >/dev/null 2>&1; return 0; }
+log() { echo "tlania-firstboot: $*"; logger -t tlania-firstboot -- "$*" >/dev/null 2>&1; return 0; }
 
 # 0 when the deferred install_amp is still to be tried at boot
 installamp_due() {
@@ -47,7 +47,7 @@ installamp_due() {
     [ -f "$INSTALLAMP_ATTEMPTS" ] && n=$(tr -dc 0-9 < "$INSTALLAMP_ATTEMPTS" | head -c 9)
     [ "${n:-0}" -lt "$INSTALLAMP_MAX" ] && return 0
     log "install_amp failed $n times: not retried at boot, $INSTALLAMP kept. Fix the cause" \
-        "(/var/log/install_issabelPBX.log), then run /usr/src/issabelPBX/framework/install_amp" \
+        "(/var/log/install_tlaniaPBX.log), then run /usr/src/tlaniaPBX/framework/install_amp" \
         "or remove $INSTALLAMP_ATTEMPTS to retry on the next boot"
     return 1
 }
@@ -67,14 +67,14 @@ read_answers() {
     while IFS= read -r line || [ -n "$line" ]; do
         line=${line%$'\r'}
         case $line in
-            ISSABEL_MARIADB_PASSWORD=*) MARIADB_PW=${line#*=} ;;
-            ISSABEL_ADMIN_PASSWORD=*)   ADMIN_PW=${line#*=} ;;
+            TLANIA_MARIADB_PASSWORD=*) MARIADB_PW=${line#*=} ;;
+            TLANIA_ADMIN_PASSWORD=*)   ADMIN_PW=${line#*=} ;;
         esac
     done < "$ANSWERS"
     rm -f "$ANSWERS"
     if [ -z "$MARIADB_PW" ] || [ -z "$ADMIN_PW" ]; then
         MARIADB_PW=; ADMIN_PW=
-        log "$ANSWERS lacks ISSABEL_MARIADB_PASSWORD or ISSABEL_ADMIN_PASSWORD: removed, dialogs instead"
+        log "$ANSWERS lacks TLANIA_MARIADB_PASSWORD or TLANIA_ADMIN_PASSWORD: removed, dialogs instead"
         return 1
     fi
     return 0
@@ -84,7 +84,7 @@ set_passwords() {
     local rc
     if read_answers; then
         log "passwords from the answers file"
-        ISSABEL_MARIADB_PASSWORD=$MARIADB_PW ISSABEL_ADMIN_PASSWORD=$ADMIN_PW "$ADMIN_PASSWORDS" --cli init
+        TLANIA_MARIADB_PASSWORD=$MARIADB_PW TLANIA_ADMIN_PASSWORD=$ADMIN_PW "$ADMIN_PASSWORDS" --cli init
         rc=$?
         MARIADB_PW=; ADMIN_PW=
         return $rc
@@ -98,7 +98,7 @@ start_fail2ban() {
     return 0
 }
 
-# Temporary filter while firewalld hands over to the Issabel rules: only established traffic
+# Temporary filter while firewalld hands over to the Tlania rules: only established traffic
 # and loopback; a separate table, so neither firewalld nor fwconfig touches it.
 guard_ruleset() {
     printf '%s\n' "add table $GUARD" "delete table $GUARD" "table $GUARD {" \
@@ -121,11 +121,11 @@ firewalld_installed() { systemctl cat firewalld.service >/dev/null 2>&1; }
 
 activate_firewall() {
     if [ ! -x "$FWCONFIG" ]; then
-        log "issabel-security is not installed: firewall unchanged"
+        log "tlania-security is not installed: firewall unchanged"
         return 0
     fi
     "$FWCONFIG" --isactive >/dev/null 2>&1 && return 0
-    log "activating the Issabel firewall in place of firewalld"
+    log "activating the Tlania firewall in place of firewalld"
     if ! guard_ruleset | nft -f -; then
         log "cannot install the temporary nftables guard: firewalld kept, retried on the next boot"
         return 1
@@ -135,7 +135,7 @@ activate_firewall() {
         && "$FWCONFIG" --load && "$FWCONFIG" --isactive >/dev/null 2>&1; then
         systemctl disable firewalld.service >/dev/null 2>&1
         sqlite3 "$IPTABLES_DB" "UPDATE tmp_execute SET exec_in_sys = 1"
-        systemctl enable issabel-firewall.service >/dev/null 2>&1
+        systemctl enable tlania-firewall.service >/dev/null 2>&1
         nft delete table $GUARD
         start_fail2ban
         return 0
@@ -143,12 +143,12 @@ activate_firewall() {
     sqlite3 "$IPTABLES_DB" "UPDATE tmp_execute SET first_time = 1"
     if ! firewalld_installed; then
         # no firewalld to fall back to: keeping the guard would refuse every new connection
-        # (SSH, web, SIP) on every boot; the Issabel rules are retried on the next boot
+        # (SSH, web, SIP) on every boot; the Tlania rules are retried on the next boot
         nft delete table $GUARD
-        log "the Issabel firewall could not be activated and firewalld is not installed: no packet filter until the next boot (Security > Firewall)"
+        log "the Tlania firewall could not be activated and firewalld is not installed: no packet filter until the next boot (Security > Firewall)"
         return 1
     fi
-    log "the Issabel firewall could not be activated: firewalld started again (Security > Firewall)"
+    log "the Tlania firewall could not be activated: firewalld started again (Security > Firewall)"
     systemctl enable --now firewalld.service >/dev/null 2>&1
     # "systemctl start" returns before firewalld has loaded its rules: keep the guard until
     # firewall-cmd --state says running

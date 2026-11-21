@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The first boot step (issabel-firstboot, run by issabel-firstboot.service):
+# The first boot step (tlania-firstboot, run by tlania-firstboot.service):
 #  - passwords from the answers file (owner = the account running it, mode 0600) go to
-#    "issabel-admin-passwords --cli init" in the environment only, the file is read once and
+#    "tlania-admin-passwords --cli init" in the environment only, the file is read once and
 #    removed, and no password reaches argv or the output (the journal or the console);
 #  - an unsafe answers file is removed unused and the dialogs (--init) run instead;
 #  - on a first boot (pending marker) the product firewall replaces firewalld in the same
@@ -20,7 +20,7 @@
 # Runs the script against stub commands; any user.
 set -uo pipefail
 root=${1:-$(cd "$(dirname "$0")/.." && pwd)}
-script=$root/issabel-firstboot
+script=$root/tlania-firstboot
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0
 ok()  { pass=$((pass+1)); echo "PASS $*"; }
@@ -37,7 +37,7 @@ printf '#!/bin/bash\necho "systemctl $*" >> "$LOG"\n[ -n "${NO_FIREWALLD:-}" ] &
 cat > "$tmp/bin/admin-passwords" <<'EOF'
 #!/bin/bash
 echo "passwords $*" >> "$LOG"
-echo "env maria=${ISSABEL_MARIADB_PASSWORD-<unset>} admin=${ISSABEL_ADMIN_PASSWORD-<unset>}" >> "$LOG"
+echo "env maria=${TLANIA_MARIADB_PASSWORD-<unset>} admin=${TLANIA_ADMIN_PASSWORD-<unset>}" >> "$LOG"
 exit "${PW_RC:-0}"
 EOF
 # --isactive: active once --load succeeded (FW_ACTIVE_RC forces it); FW_LOAD_INACTIVE: --load
@@ -68,20 +68,20 @@ chmod +x "$tmp/bin/firewall-cmd"
 answers=$tmp/etc/answers; pending=$tmp/lib/pending; fwpending=$tmp/lib/firewall-pending
 installamp=$tmp/installamp; attempts=$tmp/lib/installamp-attempts
 mkdir -p "$tmp/etc"
-run() { # [arguments of issabel-firstboot]
+run() { # [arguments of tlania-firstboot]
     : > "$tmp/log"; rm -f "$tmp/fw-loaded"
-    out=$(LOG="$tmp/log" FW_STATE="$tmp/fw-loaded" PATH="$tmp/bin:$PATH" ISSABEL_FIRSTBOOT_ANSWERS="$answers" \
-        ISSABEL_FIRSTBOOT_PENDING="$pending" ISSABEL_FIRSTBOOT_FW_PENDING="$fwpending" \
-        ISSABEL_INSTALLAMP_MARKER="$installamp" ISSABEL_INSTALLAMP_ATTEMPTS="$attempts" \
-        ISSABEL_ADMIN_PASSWORDS="$tmp/bin/admin-passwords" \
-        ISSABEL_FWCONFIG="$tmp/bin/fwconfig" ISSABEL_IPTABLES_DB="$tmp/iptables.db" \
-        ISSABEL_AMPORTAL="$tmp/bin/amportal" ISSABEL_FIREWALLD_WAIT=1 bash "$script" "$@" 2>&1 < /dev/null)
+    out=$(LOG="$tmp/log" FW_STATE="$tmp/fw-loaded" PATH="$tmp/bin:$PATH" TLANIA_FIRSTBOOT_ANSWERS="$answers" \
+        TLANIA_FIRSTBOOT_PENDING="$pending" TLANIA_FIRSTBOOT_FW_PENDING="$fwpending" \
+        TLANIA_INSTALLAMP_MARKER="$installamp" TLANIA_INSTALLAMP_ATTEMPTS="$attempts" \
+        TLANIA_ADMIN_PASSWORDS="$tmp/bin/admin-passwords" \
+        TLANIA_FWCONFIG="$tmp/bin/fwconfig" TLANIA_IPTABLES_DB="$tmp/iptables.db" \
+        TLANIA_AMPORTAL="$tmp/bin/amportal" TLANIA_FIREWALLD_WAIT=1 bash "$script" "$@" 2>&1 < /dev/null)
     rc=$?
     log=$(cat "$tmp/log")
 }
 reset() { rm -f "$pending" "$fwpending" "$installamp" "$attempts"; }
 answers_file() { # <mode>
-    printf 'ISSABEL_MARIADB_PASSWORD=Maria.Pw-1\r\nISSABEL_ADMIN_PASSWORD=Admin Pw_2\n' > "$answers"
+    printf 'TLANIA_MARIADB_PASSWORD=Maria.Pw-1\r\nTLANIA_ADMIN_PASSWORD=Admin Pw_2\n' > "$answers"
     chmod "$1" "$answers"
 }
 line_no() { grep -n -x -F -- "$1" <<< "$log" | head -1 | cut -d: -f1; }
@@ -91,7 +91,7 @@ line_no() { grep -n -x -F -- "$1" <<< "$log" | head -1 | cut -d: -f1; }
 # 1. answers file, first boot
 reset; answers_file 600; touch "$pending"; run
 [ "$rc" = 0 ] && ok "answers run exits 0" || bad "answers run rc $rc: $out"
-grep -qx 'passwords --cli init' <<< "$log" && ok "issabel-admin-passwords --cli init (no password in argv)" \
+grep -qx 'passwords --cli init' <<< "$log" && ok "tlania-admin-passwords --cli init (no password in argv)" \
     || bad "admin-passwords call: $(grep passwords <<< "$log")"
 grep -qx 'env maria=Maria.Pw-1 admin=Admin Pw_2' <<< "$log" && ok "passwords in the environment (CR stripped)" \
     || bad "environment: $(grep '^env' <<< "$log")"
@@ -102,10 +102,10 @@ grep -qx 'systemctl disable firewalld.service' <<< "$log" && ok "firewalld disab
 grep -qx 'sqlite3 '"$tmp"'/iptables.db UPDATE tmp_execute SET first_time = 0' <<< "$log" \
     && ok "firewall marked active (first_time = 0)" || bad "first_time not cleared"
 grep -qx 'fwconfig --load' <<< "$log" && ok "fwconfig --load" || bad "no fwconfig --load"
-p=$(line_no 'passwords --cli init'); g=$(line_no 'nft -f - table inet issabel_firstboot_guard {')
+p=$(line_no 'passwords --cli init'); g=$(line_no 'nft -f - table inet tlania_firstboot_guard {')
 s=$(line_no 'systemctl stop firewalld.service'); l=$(line_no 'fwconfig --load')
 v=$(grep -n -x 'fwconfig --isactive' <<< "$log" | tail -1 | cut -d: -f1)
-d=$(line_no 'systemctl disable firewalld.service'); x=$(line_no 'nft delete table inet issabel_firstboot_guard')
+d=$(line_no 'systemctl disable firewalld.service'); x=$(line_no 'nft delete table inet tlania_firstboot_guard')
 [ -n "$p" ] && [ -n "$g" ] && [ -n "$s" ] && [ -n "$l" ] && [ -n "$v" ] && [ -n "$d" ] && [ -n "$x" ] \
     && [ "$p" -lt "$g" ] && [ "$g" -lt "$s" ] && [ "$s" -lt "$l" ] && [ "$l" -lt "$v" ] && [ "$v" -lt "$d" ] \
     && [ "$d" -lt "$x" ] \
@@ -115,7 +115,7 @@ $log"
 grep -q 'disable --now firewalld' <<< "$log" && bad "firewalld stopped without a guard" || ok "firewalld never stopped without the guard"
 grep -qx 'sqlite3 '"$tmp"'/iptables.db UPDATE tmp_execute SET exec_in_sys = 1' <<< "$log" \
     && ok "rules marked executed (exec_in_sys = 1)" || bad "exec_in_sys not set"
-grep -qx 'systemctl enable issabel-firewall.service' <<< "$log" && ok "issabel-firewall enabled" || bad "issabel-firewall not enabled"
+grep -qx 'systemctl enable tlania-firewall.service' <<< "$log" && ok "tlania-firewall enabled" || bad "tlania-firewall not enabled"
 [ ! -e "$pending" ] && [ ! -e "$fwpending" ] && ok "pending markers removed after success" || bad "pending marker left"
 grep -q '^dmesg -D' <<< "$log" && grep -q '^dmesg -E' <<< "$log" && ok "kernel messages off during the dialogs, back on" \
     || bad "dmesg -D/-E missing"
@@ -127,7 +127,7 @@ grep -qx 'passwords --init' <<< "$log" && ! grep -q 'Maria' <<< "$log" && ok "un
     || bad "unsafe file used: $log"
 
 # 3. incomplete answers file: removed, dialogs
-reset; printf 'ISSABEL_ADMIN_PASSWORD=x\n' > "$answers"; chmod 600 "$answers"; touch "$pending"; run
+reset; printf 'TLANIA_ADMIN_PASSWORD=x\n' > "$answers"; chmod 600 "$answers"; touch "$pending"; run
 [ ! -e "$answers" ] && grep -qx 'passwords --init' <<< "$log" && ok "incomplete answers: removed, dialogs" \
     || bad "incomplete answers: $log"
 
@@ -158,7 +158,7 @@ grep -qx 'systemctl disable firewalld.service' <<< "$log" && bad "failed load: f
 grep -qx 'sqlite3 '"$tmp"'/iptables.db UPDATE tmp_execute SET first_time = 1' <<< "$log" \
     && ok "failed load: first_time back to 1" || bad "failed load: flag not reset"
 a=$(line_no 'systemctl enable --now firewalld.service'); w=$(line_no 'firewall-cmd --state')
-x=$(line_no 'nft delete table inet issabel_firstboot_guard')
+x=$(line_no 'nft delete table inet tlania_firstboot_guard')
 [ -n "$a" ] && [ -n "$w" ] && [ -n "$x" ] && [ "$a" -lt "$w" ] && [ "$w" -lt "$x" ] \
     && ok "failed load: guard removed only after firewalld runs with its rules (firewall-cmd --state)" \
     || bad "failed load: guard: $log"
@@ -184,19 +184,19 @@ grep -q '^systemctl .*firewalld\|fwconfig --load' <<< "$log" && bad "no guard: f
 #     until the next boot)
 reset; touch "$fwpending"; FWCMD_STATE='not running' FW_LOAD_RC=1 run
 grep -q 'nft delete table' <<< "$log" && bad "guard removed with no firewalld: $log" || ok "firewalld down: guard kept"
-[ "$(grep -c '^firewall-cmd --state' <<< "$log")" = 2 ] && ok "firewalld down: waited ISSABEL_FIREWALLD_WAIT seconds" \
+[ "$(grep -c '^firewall-cmd --state' <<< "$log")" = 2 ] && ok "firewalld down: waited TLANIA_FIREWALLD_WAIT seconds" \
     || bad "firewall-cmd polls: $(grep -c '^firewall-cmd --state' <<< "$log")"
 
-# 6e. no firewalld package: nothing to stop, the Issabel rules load, the guard goes away
+# 6e. no firewalld package: nothing to stop, the Tlania rules load, the guard goes away
 reset; touch "$fwpending"; NO_FIREWALLD=1 FWCMD_STATE="not running" run
 [ "$rc" = 0 ] && [ ! -e "$fwpending" ] && ok "no firewalld: firewall activated" || bad "no firewalld: rc $rc: $log"
-grep -qx 'nft delete table inet issabel_firstboot_guard' <<< "$log" && ok "no firewalld: guard removed" || bad "no firewalld: guard left: $log"
+grep -qx 'nft delete table inet tlania_firstboot_guard' <<< "$log" && ok "no firewalld: guard removed" || bad "no firewalld: guard left: $log"
 
 # 6f. no firewalld package and the load fails: the guard is removed (it would block every new
 #     connection on every boot); retried on the next boot
 reset; touch "$fwpending"; NO_FIREWALLD=1 FWCMD_STATE="not running" FW_LOAD_RC=1 run
 [ "$rc" != 0 ] && [ -e "$fwpending" ] && ok "no firewalld, failed load: retried on the next boot" || bad "no firewalld, failed load: rc $rc"
-grep -qx 'nft delete table inet issabel_firstboot_guard' <<< "$log" && ok "no firewalld, failed load: no lockout (guard removed)" \
+grep -qx 'nft delete table inet tlania_firstboot_guard' <<< "$log" && ok "no firewalld, failed load: no lockout (guard removed)" \
     || bad "no firewalld, failed load: guard left: $log"
 
 # 7. firewall already active: not reloaded
@@ -224,9 +224,9 @@ grep -q '^passwords\|^fwconfig\|^systemctl' <<< "$log" && bad "--needed ran a st
 touch "$pending"; run --needed
 [ "$rc" = 0 ] && ok "--needed: passwords still pending after an abandoned install -> 0" || bad "rc $rc"
 
-# 10. issabel-security not installed: passwords only
+# 10. tlania-security not installed: passwords only
 reset; touch "$pending"; rm -f "$tmp/bin/fwconfig"; run
-[ "$rc" = 0 ] && [ ! -e "$pending" ] && [ ! -e "$fwpending" ] && ok "without issabel-security: passwords only, done" \
+[ "$rc" = 0 ] && [ ! -e "$pending" ] && [ ! -e "$fwpending" ] && ok "without tlania-security: passwords only, done" \
     || bad "without fwconfig: rc $rc"
 
 echo "pass=$pass fail=$fail"

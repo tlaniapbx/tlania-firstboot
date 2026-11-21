@@ -1,10 +1,10 @@
 [Unit]
-Description=Issabel first boot setup (passwords, firewall, deferred IssabelPBX install)
+Description=Tlania first boot setup (passwords, firewall, deferred TlaniaPBX install)
 # Runs only while there is something to do: passwords not set yet (marker created by the
-# issabel-firstboot package), the firewall step left over, or install_amp deferred by the
-# issabelPBX package; ExecCondition skips it once install_amp failed 3 times (left to the admin).
-ConditionPathExists=|/var/lib/issabel-firstboot/pending
-ConditionPathExists=|/var/lib/issabel-firstboot/firewall-pending
+# tlania-firstboot package), the firewall step left over, or install_amp deferred by the
+# tlaniaPBX package; ExecCondition skips it once install_amp failed 3 times (left to the admin).
+ConditionPathExists=|/var/lib/tlania-firstboot/pending
+ConditionPathExists=|/var/lib/tlania-firstboot/firewall-pending
 ConditionPathExists=|/installamp
 # The dialogs run on tty1 before its login prompt (as initial-setup does). A "chvt 2" made
 # logind start a getty on tty2 whose vhangup killed this service (SIGHUP) before any dialog.
@@ -17,8 +17,8 @@ Before=getty@tty1.service
 
 [Service]
 Type=oneshot
-ExecCondition=/usr/libexec/issabel-firstboot --needed
-ExecStart=/usr/libexec/issabel-firstboot
+ExecCondition=/usr/libexec/tlania-firstboot --needed
+ExecStart=/usr/libexec/tlania-firstboot
 RemainAfterExit=no
 WorkingDirectory=/
 Environment=TERM=linux

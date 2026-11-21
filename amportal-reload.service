@@ -1,5 +1,5 @@
 [Unit]
-Description=IssabelPBX configuration reload (amportal a r) after Asterisk starts
+Description=TlaniaPBX configuration reload (amportal a r) after Asterisk starts
 After=asterisk.service
 ConditionPathExists=/usr/sbin/amportal
 

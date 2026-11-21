@@ -20,7 +20,7 @@ Modernización (este fork)
 ----
 
 Este fork ([tlaniapbx/firstboot](https://github.com/tlaniapbx/firstboot)) es parte del port
-de Issabel a AlmaLinux 10, PHP 8.5 y MariaDB 11.8 (ver
+de Tlania a AlmaLinux 10, PHP 8.5 y MariaDB 11.8 (ver
 [tlaniapbx/framework](https://github.com/tlaniapbx/framework)). La rama `main` contiene el
 trabajo; `master` es una copia sin cambios del original.
 
@@ -31,11 +31,11 @@ trabajo; `master` es una copia sin cambios del original.
   `(mariadb-server or mariadb-server-any)`.
 - Las dependencias de archivo `/bin/cp` se reemplazan por `coreutils`: con usrmerge, dnf no
   puede resolver `/bin/cp`.
-- `issabel-admin-passwords` aplica el modo `0644` a la base de SASL en la ruta que usa EL10,
+- `tlania-admin-passwords` aplica el modo `0644` a la base de SASL en la ruta que usa EL10,
   `/etc/sasl2/sasldb2`. Antes buscaba `/etc/sasldb2`, que en EL10 no existe: el `chmod`
   fallaba con un aviso de PHP en cada ejecución y la base quedaba en `0600`.
-- Al cambiar la contraseña de AMI, `issabel-admin-passwords` escribe `manager.conf`, recarga
-  el manager de Asterisk y recién después regenera issabelPBX (`module_admin reload`,
+- Al cambiar la contraseña de AMI, `tlania-admin-passwords` escribe `manager.conf`, recarga
+  el manager de Asterisk y recién después regenera tlaniaPBX (`module_admin reload`,
   `retrieve_conf`). Antes regeneraba primero, con la contraseña nueva en la base y la vieja en
   Asterisk: el primer arranque dejaba unos 30 segundos de fallos de login de AMI, errores
   `FATAL` de `retrieve_conf` y la notificación `RCONFFAIL`.
@@ -46,33 +46,33 @@ trabajo; `master` es una copia sin cambios del original.
   condición estaba invertida.
 - El cliente SQL es `mariadb` (con `mysql` como respaldo: en MariaDB 11.8 es un alias
   obsoleto); la contraseña de root viaja solo en `MYSQL_PWD` del proceso hijo, nunca en argv.
-- `manager.conf`, `amportal.conf`, los demás `/etc/asterisk/*.conf` y `/etc/issabel.conf` se
+- `manager.conf`, `amportal.conf`, los demás `/etc/asterisk/*.conf` y `/etc/tlania.conf` se
   escriben de forma atómica (archivo temporal en el mismo directorio y `rename`), conservando
-  modo y dueño; `/etc/issabel.conf` queda siempre en 0600 `asterisk:asterisk`. Si una
+  modo y dueño; `/etc/tlania.conf` queda siempre en 0600 `asterisk:asterisk`. Si una
   escritura falla, el comando termina con error en lugar de dejar la BD y los archivos
   desalineados.
 - `--cli` imprime texto plano en lugar de abrir cuadros de `dialog`.
 - La contraseña web de `admin` se guarda en `acl_user.password_hash` con el formato de
-  issabel-framework (`pbkdf2_sha256$600000$<sal>$<derivada>`; agrega la columna si falta), y
+  tlania-framework (`pbkdf2_sha256$600000$<sal>$<derivada>`; agrega la columna si falta), y
   `md5_password` queda vacío salvo que `admin` sea usuario de portknock.
 - Prueba: `php tests/admin_passwords_test.php`.
 
-**Primer arranque:** `issabel-firstboot.service` (unidad empaquetada, sin script SysV) corre
-`/usr/libexec/issabel-firstboot` en `tty1` solo mientras haya trabajo pendiente: contraseñas sin
-definir (`/var/lib/issabel-firstboot/pending`, lo crea el paquete), el paso del firewall pendiente
-(`firewall-pending`) o `install_amp` diferido por issabelPBX (`/installamp`). En ese paso ejecuta
+**Primer arranque:** `tlania-firstboot.service` (unidad empaquetada, sin script SysV) corre
+`/usr/libexec/tlania-firstboot` en `tty1` solo mientras haya trabajo pendiente: contraseñas sin
+definir (`/var/lib/tlania-firstboot/pending`, lo crea el paquete), el paso del firewall pendiente
+(`firewall-pending`) o `install_amp` diferido por tlaniaPBX (`/installamp`). En ese paso ejecuta
 `install_amp` si quedó pendiente (si falla, no fija contraseñas y se reintenta en el siguiente
-arranque; tras 3 fallos, contados en `/var/lib/issabel-firstboot/installamp-attempts`, ya no se
+arranque; tras 3 fallos, contados en `/var/lib/tlania-firstboot/installamp-attempts`, ya no se
 reintenta al arrancar: el motivo queda en el journal y `/installamp` queda para el administrador,
-que corrige la causa y borra el contador), fija las contraseñas y activa el firewall de Issabel
-(tabla nftables `inet issabel`) en lugar de firewalld, como *Seguridad → Firewall → Activate
-FireWall*, sin un momento sin filtrado: una tabla temporal `inet issabel_firstboot_guard` (solo
+que corrige la causa y borra el contador), fija las contraseñas y activa el firewall de Tlania
+(tabla nftables `inet tlania`) en lugar de firewalld, como *Seguridad → Firewall → Activate
+FireWall*, sin un momento sin filtrado: una tabla temporal `inet tlania_firstboot_guard` (solo
 tráfico establecido y loopback) filtra mientras firewalld se detiene y las reglas cargan; firewalld
 se desactiva solo cuando las reglas están verificadas. Si las reglas no cargan, firewalld vuelve a
 arrancar. Cada paso conserva su marcador hasta terminar bien, así un arranque posterior reintenta
 solo el paso que falló (nunca los diálogos de contraseñas ya fijadas). Sin diálogos: un archivo de respuestas
-`/etc/issabel-firstboot.answers` (root, modo `0600`) con las líneas
-`ISSABEL_MARIADB_PASSWORD=...` e `ISSABEL_ADMIN_PASSWORD=...` se lee una sola vez y se borra
+`/etc/tlania-firstboot.answers` (root, modo `0600`) con las líneas
+`TLANIA_MARIADB_PASSWORD=...` e `TLANIA_ADMIN_PASSWORD=...` se lee una sola vez y se borra
 antes de aplicar las contraseñas (nunca en argv ni en el journal); un archivo con otro dueño o
 modo se borra sin usarse y se muestran los diálogos.
 
@@ -80,18 +80,18 @@ modo se borra sin usarse y se muestran los diálogos.
 sin terminal:
 
 ```bash
-issabel-admin-passwords --cli init '<contraseña-root-de-mariadb>' '<contraseña-admin>'
+tlania-admin-passwords --cli init '<contraseña-root-de-mariadb>' '<contraseña-admin>'
 ```
 
 Las contraseñas solo pueden tener letras, números, espacios y `.@=_!-`.
 
 **Problemas conocidos** (sin cambios respecto del original):
 
-- `issabel-admin-passwords` actualiza `asterisk.ampusers` (de issabelPBX) antes que el
-  `acl.db` de la interfaz web, y se detiene en el primer error. Por eso, sin issabelPBX
+- `tlania-admin-passwords` actualiza `asterisk.ampusers` (de tlaniaPBX) antes que el
+  `acl.db` de la interfaz web, y se detiene en el primer error. Por eso, sin tlaniaPBX
   instalado no fija la contraseña del administrador web.
 - La base de SASL queda en `0644`, legible para cualquier usuario local, y guarda la contraseña
-  del usuario `cyrus`. Es el modo que Issabel siempre usó; conviene restringirlo (por ejemplo,
+  del usuario `cyrus`. Es el modo que Tlania siempre usó; conviene restringirlo (por ejemplo,
   `0640` con el grupo del servicio de correo) cuando se porte el módulo de correo.
 
 Licencia
@@ -112,9 +112,9 @@ GPLv2 o posterior. Texto oficial del aviso de licencia:
 >You should have received a copy of the GNU General Public License
 >along with this program; if not, write to the Free Software
 >Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
-- `issabel-admin-passwords --cli init` (sin argumentos) toma las contraseñas de
-  `ISSABEL_MARIADB_PASSWORD` e `ISSABEL_ADMIN_PASSWORD`, para que no queden visibles en `ps`.
-- El servicio `issabel-firstboot` muestra los diálogos de contraseñas en `tty1`, antes del login
+- `tlania-admin-passwords --cli init` (sin argumentos) toma las contraseñas de
+  `TLANIA_MARIADB_PASSWORD` e `TLANIA_ADMIN_PASSWORD`, para que no queden visibles en `ps`.
+- El servicio `tlania-firstboot` muestra los diálogos de contraseñas en `tty1`, antes del login
   (con `chvt 2` el getty de esa terminal lo mataba con SIGHUP y los diálogos no aparecían).
 
 Créditos y licencia

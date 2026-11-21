@@ -18,7 +18,7 @@ cat << EOF | /usr/bin/openssl req -new -key /etc/pki/tls/private/localhost.key \
 --
 SomeState
 SomeCity
-Issabel
+Tlania
 PBX
 ${FQDN}
 root@${FQDN}
