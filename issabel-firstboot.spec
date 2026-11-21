@@ -8,7 +8,7 @@ Summary: Issabel First Boot Setup
 Name:    issabel-firstboot
 Version: 5.0.0
 Release: 7
-License: GPL
+License: GPL-3.0-or-later
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
 BuildRoot: %{_tmppath}/%{modname}-%{version}-root
@@ -188,6 +188,7 @@ rm -rf $RPM_BUILD_ROOT
   (--drop-implicit-remote-root); a root@'%' with its own password is kept.
 - First boot no longer shows the Issabel Patreon dialog (and its fake disk
   erase gauge); issabel-patreon is removed.
+- License tag in SPDX form (GPL-3.0-or-later), matching the license texts and source headers (license text file added).
 
 * Wed Nov 18 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-6
 - issabel-firstboot.service shows its dialogs on tty1 before the login
