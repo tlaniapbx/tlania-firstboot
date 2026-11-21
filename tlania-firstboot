@@ -168,7 +168,11 @@ if [ "${1:-}" = --needed ]; then
 fi
 
 dmesg -D 2>/dev/null
-trap 'dmesg -E 2>/dev/null' EXIT
+# keys typed while no dialog is open are not echoed on tty1 (a password could show in a corner
+# of the screen, F3); dialog(1) sets its own terminal modes while a dialog is open. The saved
+# state comes back on exit. Without a terminal (stty fails) nothing changes.
+TTY_STATE=$(stty -g 2>/dev/null) && stty -echo 2>/dev/null
+trap '[ -n "${TTY_STATE:-}" ] && stty "$TTY_STATE" 2>/dev/null; dmesg -E 2>/dev/null' EXIT
 
 rc=0
 if [ -e "$PENDING" ] || [ -e "$INSTALLAMP" ]; then

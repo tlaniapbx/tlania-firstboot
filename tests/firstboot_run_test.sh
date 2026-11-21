@@ -15,6 +15,8 @@
 #    alone;
 #  - --needed (ExecCondition of the unit) says whether there is work: a deferred install_amp
 #    that already failed 3 times (installamp-attempts) is no longer a reason to run;
+#  - console echo is off (stty -echo) while the steps run and the saved state comes back on
+#    exit, so keys typed between the dialogs do not show on tty1 (F3);
 #  - a run only for the deferred install_amp (/installamp, no pending marker: an installed
 #    system) never touches the firewall.
 # Runs the script against stub commands; any user.
@@ -59,6 +61,9 @@ else echo "nft $*" >> "$LOG"; fi
 exit "${NFT_RC:-0}"
 EOF
 printf '#!/bin/bash\necho "amportal $*" >> "$LOG"\n' > "$tmp/bin/amportal"
+# stty: -g prints a saved state; NO_TTY=1 simulates a console that is not a terminal
+printf '#!/bin/bash\n[ -n "${NO_TTY:-}" ] && exit 1\necho "stty $*" >> "$LOG"\n[ "$1" = -g ] && echo SAVED:STATE\nexit 0\n' \
+    > "$tmp/bin/stty"
 chmod +x "$tmp/bin/"*
 # firewall-cmd --state: "running" once firewalld loaded its rules (FWCMD_STATE overrides)
 printf '#!/bin/bash\necho "firewall-cmd $*" >> "$LOG"\nst=${FWCMD_STATE:-running}; echo "$st"\n[ "$st" = running ]\n' \
@@ -119,6 +124,20 @@ grep -qx 'systemctl enable tlania-firewall.service' <<< "$log" && ok "tlania-fir
 [ ! -e "$pending" ] && [ ! -e "$fwpending" ] && ok "pending markers removed after success" || bad "pending marker left"
 grep -q '^dmesg -D' <<< "$log" && grep -q '^dmesg -E' <<< "$log" && ok "kernel messages off during the dialogs, back on" \
     || bad "dmesg -D/-E missing"
+
+# F3: keys typed between the dialogs are not echoed on tty1: echo off before the first step,
+# the saved terminal state back on exit
+st=$(line_no 'stty -g'); off=$(line_no 'stty -echo'); p=$(line_no 'passwords --cli init')
+back=$(line_no 'stty SAVED:STATE')
+[ -n "$st" ] && [ -n "$off" ] && [ -n "$p" ] && [ -n "$back" ] && [ "$st" -lt "$off" ] && [ "$off" -lt "$p" ] \
+    && [ "$p" -lt "$back" ] && [ "$(grep '^stty' <<< "$log" | tail -1)" = 'stty SAVED:STATE' ] \
+    && ok "console echo off (stty -echo) during the steps, saved state restored on exit" || bad "stty: $log"
+reset; touch "$pending"; PW_RC=1 run
+grep -qx 'stty SAVED:STATE' <<< "$log" && ok "failed step: terminal state restored too" || bad "failed step: stty not restored: $log"
+reset; touch "$pending"; NO_TTY=1 run
+[ "$rc" = 0 ] && grep -q '^passwords' <<< "$log" && ok "no terminal (stty fails): the steps run anyway" || bad "no tty: rc $rc $log"
+reset; touch "$pending"; run --needed
+grep -q '^stty' <<< "$log" && bad "--needed touched the terminal" || ok "--needed does not touch the terminal"
 
 # 2. unsafe answers file (group/other readable): removed unused, dialogs instead
 reset; answers_file 644; touch "$pending"; run
