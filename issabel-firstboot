@@ -116,6 +116,9 @@ firewalld_running() {
     return 1
 }
 
+# the firewalld package is optional: without it there is nothing to stop or to fall back to
+firewalld_installed() { systemctl cat firewalld.service >/dev/null 2>&1; }
+
 activate_firewall() {
     if [ ! -x "$FWCONFIG" ]; then
         log "issabel-security is not installed: firewall unchanged"
@@ -128,7 +131,7 @@ activate_firewall() {
         return 1
     fi
     if sqlite3 "$IPTABLES_DB" "UPDATE tmp_execute SET first_time = 0" \
-        && systemctl stop firewalld.service >/dev/null 2>&1 \
+        && { ! systemctl -q is-active firewalld.service || systemctl stop firewalld.service >/dev/null 2>&1; } \
         && "$FWCONFIG" --load && "$FWCONFIG" --isactive >/dev/null 2>&1; then
         systemctl disable firewalld.service >/dev/null 2>&1
         sqlite3 "$IPTABLES_DB" "UPDATE tmp_execute SET exec_in_sys = 1"
@@ -137,8 +140,15 @@ activate_firewall() {
         start_fail2ban
         return 0
     fi
-    log "the Issabel firewall could not be activated: firewalld started again (Security > Firewall)"
     sqlite3 "$IPTABLES_DB" "UPDATE tmp_execute SET first_time = 1"
+    if ! firewalld_installed; then
+        # no firewalld to fall back to: keeping the guard would refuse every new connection
+        # (SSH, web, SIP) on every boot; the Issabel rules are retried on the next boot
+        nft delete table $GUARD
+        log "the Issabel firewall could not be activated and firewalld is not installed: no packet filter until the next boot (Security > Firewall)"
+        return 1
+    fi
+    log "the Issabel firewall could not be activated: firewalld started again (Security > Firewall)"
     systemctl enable --now firewalld.service >/dev/null 2>&1
     # "systemctl start" returns before firewalld has loaded its rules: keep the guard until
     # firewall-cmd --state says running

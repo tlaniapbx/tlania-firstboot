@@ -28,9 +28,12 @@ bad() { fail=$((fail+1)); echo "FAIL $*"; }
 
 mkdir -p "$tmp/bin" "$tmp/lib"
 # every stub appends "<name> <argv>" to $LOG
-for c in systemctl sqlite3 dmesg logger; do
+for c in sqlite3 dmesg logger; do
     printf '#!/bin/bash\necho "%s $*" >> "$LOG"\nexit 0\n' "$c" > "$tmp/bin/$c"
 done
+# systemctl: NO_FIREWALLD=1 simulates a system without the firewalld package (unit not found)
+printf '#!/bin/bash\necho "systemctl $*" >> "$LOG"\n[ -n "${NO_FIREWALLD:-}" ] && [[ "$*" == *firewalld.service* ]] && exit 5\nexit 0\n' \
+    > "$tmp/bin/systemctl"
 cat > "$tmp/bin/admin-passwords" <<'EOF'
 #!/bin/bash
 echo "passwords $*" >> "$LOG"
@@ -183,6 +186,18 @@ reset; touch "$fwpending"; FWCMD_STATE='not running' FW_LOAD_RC=1 run
 grep -q 'nft delete table' <<< "$log" && bad "guard removed with no firewalld: $log" || ok "firewalld down: guard kept"
 [ "$(grep -c '^firewall-cmd --state' <<< "$log")" = 2 ] && ok "firewalld down: waited ISSABEL_FIREWALLD_WAIT seconds" \
     || bad "firewall-cmd polls: $(grep -c '^firewall-cmd --state' <<< "$log")"
+
+# 6e. no firewalld package: nothing to stop, the Issabel rules load, the guard goes away
+reset; touch "$fwpending"; NO_FIREWALLD=1 FWCMD_STATE="not running" run
+[ "$rc" = 0 ] && [ ! -e "$fwpending" ] && ok "no firewalld: firewall activated" || bad "no firewalld: rc $rc: $log"
+grep -qx 'nft delete table inet issabel_firstboot_guard' <<< "$log" && ok "no firewalld: guard removed" || bad "no firewalld: guard left: $log"
+
+# 6f. no firewalld package and the load fails: the guard is removed (it would block every new
+#     connection on every boot); retried on the next boot
+reset; touch "$fwpending"; NO_FIREWALLD=1 FWCMD_STATE="not running" FW_LOAD_RC=1 run
+[ "$rc" != 0 ] && [ -e "$fwpending" ] && ok "no firewalld, failed load: retried on the next boot" || bad "no firewalld, failed load: rc $rc"
+grep -qx 'nft delete table inet issabel_firstboot_guard' <<< "$log" && ok "no firewalld, failed load: no lockout (guard removed)" \
+    || bad "no firewalld, failed load: guard left: $log"
 
 # 7. firewall already active: not reloaded
 reset; touch "$pending"; FW_ACTIVE_RC=0 run
