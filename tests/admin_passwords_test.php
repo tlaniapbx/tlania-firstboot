@@ -382,6 +382,48 @@ if (function_exists('drop_implicit_remote_root')) {
 check(strpos(file_get_contents($SCRIPT), "'drop-implicit-remote-root'") !== FALSE,
     '--drop-implicit-remote-root option is declared (used by the upgrade scriptlet)');
 
+// ------------------------- install_amp deferred by the issabelPBX package (/installamp, T2.5)
+// First boot runs it; the marker is removed only after a successful run (a failure is retried
+// on the next boot), the MariaDB root password (when already set) travels in the environment.
+if (!function_exists('action_installIssabelPBX')) {
+    check(FALSE, 'action_installIssabelPBX() exists');
+} else {
+    $GLOBALS['g_cli_mode'] = TRUE;      // dialog_infobox prints instead of running dialog(1)
+    $marker = "$scratch/installamp"; $ampLog = "$scratch/amp.log"; $ampOut = "$scratch/install.log";
+    $amp = "$scratch/install_amp";
+    file_put_contents($amp, "#!/bin/sh\nprintf 'ARGV %s\\n' \"\$*\" >> ".escapeshellarg($ampLog)."\n"
+        ."printf 'PASS %s\\n' \"\${IPBX_INSTALL_DBPASS-<unset>}\" >> ".escapeshellarg($ampLog)."\n"
+        ."echo install_amp output\nexit \${AMP_RC:-0}\n");
+    chmod($amp, 0755);
+    @unlink("$etc/issabel.conf");
+    ob_start(); $r = action_installIssabelPBX('en', $marker, $amp, $ampOut); ob_end_clean();
+    check($r === TRUE && !file_exists($ampLog), 'no /installamp marker: install_amp is not run');
+    touch($marker);
+    file_put_contents("$etc/issabel.conf", "amiadminpwd=x\nmysqlrootpwd=Root.Pw-9\n");
+    putenv('AMP_RC=0');
+    ob_start(); $r = action_installIssabelPBX('es', $marker, $amp, $ampOut); ob_end_clean();
+    $l = read_log($ampLog);
+    check($r === TRUE && !file_exists($marker), 'successful install_amp removes the marker');
+    check(strpos($l, "ARGV --dbuser=root --installdb --scripted --language=es\n") !== FALSE,
+        'install_amp --dbuser=root --installdb --scripted --language=<lang>');
+    check(strpos($l, "PASS Root.Pw-9\n") !== FALSE && strpos($l, 'ARGV --dbuser=root --installdb --scripted --language=es') !== FALSE
+        && strpos(preg_replace('/^PASS.*$/m', '', $l), 'Root.Pw') === FALSE,
+        'MariaDB root password in IPBX_INSTALL_DBPASS, not in argv');
+    check(strpos((string)@file_get_contents($ampOut), 'install_amp output') !== FALSE, 'install_amp output kept in its log');
+    @unlink($ampLog); touch($marker); putenv('AMP_RC=1');
+    ob_start(); $r = action_installIssabelPBX('en', $marker, $amp, $ampOut); ob_end_clean();
+    check($r === FALSE && file_exists($marker), 'failed install_amp keeps the marker (retried on the next boot)');
+    @unlink($ampLog); putenv('AMP_RC=0');
+    ob_start(); $r = action_installIssabelPBX('en;touch /x', $marker, $amp, $ampOut); ob_end_clean();
+    check(strpos(read_log($ampLog), "--language=en\n") !== FALSE, 'an invalid language falls back to en');
+    @unlink($marker); @unlink("$etc/issabel.conf"); $GLOBALS['g_cli_mode'] = FALSE;
+}
+// --cli init (answers file of first boot) does the first-boot work of --init too
+$cliInit = substr($src, strpos($src, 'case "init":'), 1500);
+check(strpos($cliInit, 'action_installIssabelPBX(') !== FALSE, '--cli init runs the deferred install_amp');
+check(strpos($cliInit, 'generate_self_signed_with_extended_key_usage()') !== FALSE,
+    '--cli init creates the self-signed certificate like --init');
+
 // ---------------------------------------------------------------- result
 if ($failures == 0) {
     rm_tree($scratch);
