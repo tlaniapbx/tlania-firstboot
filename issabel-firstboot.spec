@@ -7,7 +7,7 @@
 Summary: Issabel First Boot Setup
 Name:    issabel-firstboot
 Version: 5.0.0
-Release: 7
+Release: 7.1
 License: GPL-3.0-or-later
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -130,6 +130,9 @@ if [ $1 -eq 2 ] ; then
 fi
 
 %preun
+# Tlania bridge (T7.2): skip the uninstall actions while tlania-migrate-from-issabel --prepare
+# marks the move to the tlania-* package that obsoletes this one (it keeps this state)
+[ -e /var/lib/tlania/migrating ] && exit 0
 if [ $1 -eq 0 ] ; then
     systemctl --no-reload disable issabel-firstboot.service amportal-reload.service > /dev/null 2>&1 || :
 fi
@@ -163,6 +166,12 @@ rm -rf $RPM_BUILD_ROOT
 %attr(755, root, root) /usr/local/sbin/generate_self_signed.sh
 
 %changelog
+* Sat Nov 21 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-7.1
+- Bridge release before the move to Tlania 0.1.0 alpha: while
+  /var/lib/tlania/migrating exists (tlania-migrate-from-issabel --prepare)
+  %%preun keeps issabel-firstboot and amportal-reload enabled
+  when the tlania-* package obsoletes this one. A plain erase still cleans up.
+
 * Sat Nov 21 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-7
 - issabel-admin-passwords sets the MariaDB root password for root@localhost
   only: the host-less GRANT created root@'%' (root accepted from any host).
