@@ -6,6 +6,9 @@ ConditionPathExists=|/var/lib/issabel-firstboot/pending
 ConditionPathExists=|/installamp
 # The dialogs run on tty1 before its login prompt (as initial-setup does). A "chvt 2" made
 # logind start a getty on tty2 whose vhangup killed this service (SIGHUP) before any dialog.
+# install_amp needs both running; on a fresh install asterisk.service may not be enabled yet
+# (no preset), so the first boot starts them itself.
+Wants=mariadb.service asterisk.service
 After=mariadb.service
 After=asterisk.service
 Before=getty@tty1.service

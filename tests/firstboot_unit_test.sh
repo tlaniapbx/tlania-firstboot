@@ -31,6 +31,7 @@ check "ordered before the tty1 getty" 'grep -qx "Before=getty@tty1.service" <<< 
 check "not ordered after a getty" '! grep -q "^After=getty@" <<< "$unit"'
 check "still after mariadb and asterisk" 'grep -q "^After=.*mariadb.service" <<< "$unit" && grep -q "^After=.*asterisk.service" <<< "$unit"'
 check "kernel messages re-enabled even when the dialogs fail (trap)" 'grep -q "trap .*dmesg -E" "$root/issabel-firstboot" && grep -q "dmesg -D" "$root/issabel-firstboot"'
+check "starts mariadb and asterisk for install_amp (Wants)" 'grep -qx "Wants=mariadb.service asterisk.service" <<< "$unit"'
 check "amportal-reload runs amportal a r" 'grep -qx "ExecStart=/usr/sbin/amportal a r" "$reloadf"'
 
 # systemd-analyze verify: ExecStart must exist, so point it at stand-ins when not installed

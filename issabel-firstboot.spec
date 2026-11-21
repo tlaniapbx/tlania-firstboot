@@ -191,6 +191,9 @@ rm -rf $RPM_BUILD_ROOT
   root password in IPBX_INSTALL_DBPASS when it is already set, and logs to
   /var/log/install_issabelPBX.log instead of a fixed /tmp file; --cli init
   runs it and creates the self-signed certificate like --init.
+- issabel-firstboot.service wants mariadb.service and asterisk.service:
+  install_amp needs both running and on a fresh install asterisk.service may
+  not be enabled yet.
 
 * Wed Nov 18 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-6
 - issabel-firstboot.service shows its dialogs on tty1 before the login
