@@ -350,7 +350,7 @@ if (function_exists('apply_mysql_root_password')) {
         'only root@localhost gets the new password (previous behaviour kept)');
     check(count(array_filter($db->execs, function ($q) { return preg_match('/TO\s+root\s+IDENTIFIED/i', $q); })) == 0,
         'no GRANT without host (it would create root@\'%\')');
-    $drop = array_keys(array_filter($db->execs, function ($q) { return $q === "DROP USER IF EXISTS 'root'@'%'"; }));
+    $drop = array_keys(array_filter($db->execs, function ($q) { return $q === "DROP USER 'root'@'%'"; }));
     $check = array_keys(array_filter($db->execs, function ($q) { return stripos($q, 'SELECT') === 0; }));
     check(count($drop) == 1, "implicit root@'%' (same hash as root@localhost) is dropped");
     $firstGrant = array_search($grants[0] ?? '', $db->execs, TRUE);
@@ -359,13 +359,21 @@ if (function_exists('apply_mysql_root_password')) {
 
     $db = new FakeRootDb(FALSE);
     apply_mysql_root_password($db, 'New.Root_pw1');
-    check(!in_array("DROP USER IF EXISTS 'root'@'%'", $db->execs, TRUE),
+    check(!in_array("DROP USER 'root'@'%'", $db->execs, TRUE),
         "a root@'%' with its own password (created by the admin) is kept");
 }
 check(function_exists('drop_implicit_remote_root'), 'drop_implicit_remote_root() exists');
+// MariaDB < 10.4 keeps mysql_native_password hashes in Password (authentication_string is
+// empty): compare the effective hash and never match two empty hashes; plain DROP USER
+// (IF EXISTS only exists from MariaDB 10.1.3; the SELECT already proved the account exists).
+$db = new FakeRootDb(TRUE); drop_implicit_remote_root($db); $sel = $db->execs[0];
+check(strpos($sel, "COALESCE(NULLIF(r.authentication_string, ''), r.Password)") !== FALSE
+    && strpos($sel, "COALESCE(NULLIF(l.authentication_string, ''), l.Password)") !== FALSE,
+    'hash comparison uses authentication_string or Password (MariaDB < 10.4)');
+check(strpos($sel, "<> ''") !== FALSE, 'two empty hashes never count as the same password');
 if (function_exists('drop_implicit_remote_root')) {
     $db = new FakeRootDb(TRUE);
-    check(drop_implicit_remote_root($db) === TRUE && in_array("DROP USER IF EXISTS 'root'@'%'", $db->execs, TRUE),
+    check(drop_implicit_remote_root($db) === TRUE && in_array("DROP USER 'root'@'%'", $db->execs, TRUE),
         'drop_implicit_remote_root() drops the implicit account');
     $db = new FakeRootDb(FALSE);
     check(drop_implicit_remote_root($db) === FALSE && count($db->execs) == 1,
