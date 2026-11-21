@@ -393,10 +393,16 @@ if (!function_exists('action_installTlaniaPBX')) {
     $amp = "$scratch/install_amp"; $attempts = "$scratch/fb/installamp-attempts";
     // the default paths of the deferred install, never the real /installamp of this machine
     $s2p = "$scratch/sip2pjsip"; $s2pLog = "$scratch/s2p.log";
+    $hooks = "$scratch/post-install-amp"; $hooksLog = "$scratch/hooks.log";
     $GLOBALS['g_installamp'] = array('marker' => $marker, 'install_amp' => $amp, 'log' => $ampOut,
-        'attempts' => $attempts, 'max' => 3, 'sip2pjsip' => $s2p);
+        'attempts' => $attempts, 'max' => 3, 'sip2pjsip' => $s2p, 'post_install_amp' => $hooks);
     file_put_contents($s2p, "#!/bin/sh\nprintf 'S2P %s\\n' \"\$*\" >> ".escapeshellarg($s2pLog)."\nexit \${S2P_RC:-0}\n");
     chmod($s2p, 0755);
+    // post-install-amp runner of tlaniaPBX (F1): logs its argv and whether sip2pjsip already ran
+    file_put_contents($hooks, "#!/bin/sh\nprintf 'HOOKS %s\\n' \"\$*\" >> ".escapeshellarg($hooksLog)."\n"
+        ."[ -e ".escapeshellarg($s2pLog)." ] && echo after-s2p >> ".escapeshellarg($hooksLog)."\n"
+        ."echo hooks output\nexit \${HOOKS_RC:-0}\n");
+    chmod($hooks, 0755);
     file_put_contents($amp, "#!/bin/sh\nprintf 'ARGV %s\\n' \"\$*\" >> ".escapeshellarg($ampLog)."\n"
         ."printf 'PASS %s\\n' \"\${IPBX_INSTALL_DBPASS-<unset>}\" >> ".escapeshellarg($ampLog)."\n"
         ."echo install_amp output\nexit \${AMP_RC:-0}\n");
@@ -418,10 +424,27 @@ if (!function_exists('action_installTlaniaPBX')) {
     check(strpos((string)@file_get_contents($ampOut), 'install_amp output') !== FALSE, 'install_amp output kept in its log');
     // stored chan_sip devices are converted after a deferred install_amp too (T4.5, %posttrans path)
     check(read_log($s2pLog) === "S2P --upgrade\n", 'after a successful deferred install_amp: sip2pjsip --upgrade runs once');
-    @unlink($ampLog); @unlink($s2pLog); touch($marker); putenv('AMP_RC=1');
+    // the post-install-amp hooks of tlaniaPBX (SSO file of tlania-pbx, F1) run as root after it
+    check(read_log($hooksLog) === "HOOKS \nafter-s2p\n",
+        'after a successful deferred install_amp: post-install-amp runs once, without arguments, after sip2pjsip');
+    check(strpos((string)@file_get_contents($ampOut), 'hooks output') !== FALSE, 'post-install-amp output kept in the install log');
+    @unlink($ampLog); @unlink($s2pLog); @unlink($hooksLog); touch($marker); putenv('AMP_RC=1');
     ob_start(); $r = action_installTlaniaPBX('en', $marker, $amp, $ampOut); ob_end_clean();
     check($r === FALSE && file_exists($marker), 'failed install_amp keeps the marker (retried on the next boot)');
     check(!file_exists($s2pLog), 'failed install_amp: sip2pjsip is not run');
+    check(!file_exists($hooksLog), 'failed install_amp: post-install-amp is not run');
+    // a failing runner never blocks the first boot
+    @unlink($s2pLog); @unlink($hooksLog); touch($marker); putenv('AMP_RC=0'); putenv('HOOKS_RC=4');
+    ob_start(); $r = action_installTlaniaPBX('en', $marker, $amp, $ampOut); ob_end_clean();
+    check($r === TRUE && !file_exists($marker) && read_log($hooksLog) !== '',
+        'a failing post-install-amp does not fail the deferred install'); putenv('HOOKS_RC');
+    // an older tlaniaPBX without the runner: install as before
+    $GLOBALS['g_installamp']['post_install_amp'] = "$scratch/no-such-runner";
+    @unlink($hooksLog); touch($marker);
+    ob_start(); $r = action_installTlaniaPBX('en', $marker, $amp, $ampOut); ob_end_clean();
+    check($r === TRUE && !file_exists($marker) && !file_exists($hooksLog), 'no post-install-amp runner: install as before');
+    $GLOBALS['g_installamp']['post_install_amp'] = $hooks;
+    @unlink($s2pLog); @unlink($hooksLog);
     // a failing converter never blocks the first boot (it reports through its own notice)
     @unlink($s2pLog); touch($marker); putenv('AMP_RC=0'); putenv('S2P_RC=3');
     ob_start(); $r = action_installTlaniaPBX('en', $marker, $amp, $ampOut); ob_end_clean();
@@ -485,9 +508,29 @@ if (!function_exists('action_installTlaniaPBX')) {
 }
 // --cli init (answers file of first boot) does the first-boot work of --init too
 $cliInit = substr($src, strpos($src, 'case "init":'), 1500);
+check(strpos($src, "'post_install_amp' => '/usr/libexec/tlaniapbx/post-install-amp'") !== FALSE,
+    'the post-install-amp runner of tlaniaPBX is /usr/libexec/tlaniapbx/post-install-amp');
 check(strpos($cliInit, 'action_installTlaniaPBX(') !== FALSE, '--cli init runs the deferred install_amp');
 check(strpos($cliInit, 'generate_self_signed_with_extended_key_usage()') !== FALSE,
     '--cli init creates the self-signed certificate like --init');
+
+// ------------------- F2: a spool shell script may remove itself (tlania-webmail-config does)
+$GLOBALS['g_cli_mode'] = TRUE;
+file_put_contents("$etc/tlania.conf", "mysqlrootpwd=$ROOTPW\n");
+$self = "$spool/roundcubedb_webmail.sh";
+file_put_contents($self, "rm -f \"\$0\"\nexit 0\n");
+$other = "$spool/keep_me.sh";
+file_put_contents($other, "exit 0\n");
+putenv("PATH=$bin:/usr/bin:/bin");
+$warnings = array();
+set_error_handler(function ($no, $str) use (&$warnings) { $warnings[] = $str; return TRUE; });
+ob_start(); $ret = apply_updatesql($spool); ob_end_clean();
+restore_error_handler();
+putenv("PATH=$bin");
+check($ret === TRUE, 'apply_updatesql succeeds when a spool script removed itself');
+check(count($warnings) == 0, 'no PHP warning when a spool script removed itself: '.implode(' | ', $warnings));
+check(!file_exists($self) && !file_exists($other), 'spool scripts are gone after they ran');
+$GLOBALS['g_cli_mode'] = FALSE;
 
 // ---------------------------------------------------------------- result
 if ($failures == 0) {

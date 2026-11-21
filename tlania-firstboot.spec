@@ -7,7 +7,7 @@
 Summary: Tlania First Boot Setup
 Name:    tlania-firstboot
 Version: 5.0.0
-Release: 8
+Release: 9
 License: GPL-3.0-or-later
 Group:   Applications/System
 Source0: tlania-%{modname}-%{version}.tar.gz
@@ -160,6 +160,14 @@ rm -rf $RPM_BUILD_ROOT
 %attr(755, root, root) /usr/local/sbin/generate_self_signed.sh
 
 %changelog
+* Sat Nov 21 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-9
+- After a successful deferred install_amp the first boot runs the post-install-amp hooks of
+  tlaniaPBX (/usr/libexec/tlaniapbx/post-install-amp, when installed), so fresh installs get
+  the web single sign-on file of tlania-pbx (F1); part of Tlania 0.1.0 alpha.
+- No PHP warning on the console when a spool script removed itself (roundcubedb_webmail.sh) (F2).
+- Keys typed between the first-boot dialogs are no longer echoed on tty1 (stty -echo while
+  the step runs, terminal state restored on exit) (F3).
+
 * Sat Nov 21 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-8
 - Renamed from issabel-firstboot; part of Tlania 0.1.0 alpha.
 
