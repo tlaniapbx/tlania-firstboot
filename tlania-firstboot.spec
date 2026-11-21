@@ -161,7 +161,7 @@ rm -rf $RPM_BUILD_ROOT
 
 %changelog
 * Sat Nov 21 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-8
-- Renamed from issabel-firstboot; part of Tlania 1.0.
+- Renamed from issabel-firstboot; part of Tlania 0.1.0 alpha.
 
 * Sat Nov 21 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-7
 - issabel-admin-passwords sets the MariaDB root password for root@localhost
