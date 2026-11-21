@@ -1,0 +1,13 @@
+[Unit]
+Description=IssabelPBX configuration reload (amportal a r) after Asterisk starts
+After=asterisk.service
+ConditionPathExists=/usr/sbin/amportal
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/amportal a r
+RemainAfterExit=no
+WorkingDirectory=/
+
+[Install]
+WantedBy=default.target

@@ -1,69 +1,108 @@
 #!/bin/bash
 #
-# issabel-firstboot    This shell script sets up the various MySQL databases for the
-#                       modules that need an initialized database to work. Other tasks
-#                       to be performed on first boot should be placed here.
+# issabel-firstboot: first boot step of an Issabel system, run by issabel-firstboot.service on
+# tty1 while the passwords are not set yet (/var/lib/issabel-firstboot/pending, created by the
+# package) or the issabelPBX package deferred install_amp (/installamp).
 #
-# chkconfig: 2345 66 1
-# description:    Issabel setup for first boot.
+#  1. issabel-admin-passwords runs the deferred install_amp and sets the MariaDB root and web
+#     admin passwords: with the dialogs (--init) or, when the answers file exists, without
+#     them (--cli init). The answers file (/etc/issabel-firstboot.answers, owned by root,
+#     mode 0600, lines ISSABEL_MARIADB_PASSWORD=... and ISSABEL_ADMIN_PASSWORD=...) is read
+#     once and removed before the passwords are applied; they travel in the environment of
+#     issabel-admin-passwords only, never in argv or in this script's output.
+#  2. On a first boot, in the same step, the Issabel firewall (nftables table inet issabel,
+#     issabel-security) replaces firewalld, as Security > Firewall > Activate FireWall does:
+#     a new system is never left without firewall nor with the PBX ports closed. If loading
+#     the rules fails, firewalld is enabled again.
+# The pending marker is removed only when every step succeeded, so a failed step is retried on
+# the next boot.
+set -u
+ANSWERS=${ISSABEL_FIRSTBOOT_ANSWERS:-/etc/issabel-firstboot.answers}
+PENDING=${ISSABEL_FIRSTBOOT_PENDING:-/var/lib/issabel-firstboot/pending}
+ADMIN_PASSWORDS=${ISSABEL_ADMIN_PASSWORDS:-/usr/bin/issabel-admin-passwords}
+FWCONFIG=${ISSABEL_FWCONFIG:-/usr/share/issabel/privileged/fwconfig}
+IPTABLES_DB=${ISSABEL_IPTABLES_DB:-/var/www/db/iptables.db}
+AMPORTAL=${ISSABEL_AMPORTAL:-/usr/sbin/amportal}
 
-# Cargar la biblioteca de funciones.
-# . /etc/rc.d/init.d/functions
+log() { echo "issabel-firstboot: $*"; }
 
-# Cargar la configuración de red.
-. /etc/sysconfig/network
-
-# Actualmente esto es código muerto
-issabel_activate_firewall(){
-    salida=1
-    dialog --colors --title "\Z1 Attention" --backtitle "Issabel Firewall Settings" --ok-label "Continue" --msgbox "Default Firewall Rules will be activated on the system upon finishing the installation.\n\nIf you want to review or modify the applied rules, you can do so\nin the web GUI by navigating to:\n\nSecurity > Firewall" 12 70
-    if [ -f "/usr/share/issabel/privileged/fwconfig" ]; then
-        /usr/bin/issabel-helper fwconfig --load 2>&1
-        tmp=$?
-        if [ $tmp -eq 0 ]; then
-            sqlite3 /var/www/db/iptables.db "update tmp_execute set first_time = 0 ,exec_in_sys = 1" > /dev/null 2>&1
-            if [ $? -eq 0 ]; then
-                echo "Firewall actived successfully."
-                salida=0
-            fi
-        else
-            echo "Firewall can't be actived. Please activated your Firewall from from Issabel web interface: Security > Firewall > Firewall Rules."
-        fi
-    else
-        echo "Firewall can't be actived. Don't exits file /usr/share/issabel/privileged/fwconfig"
+# Sets MARIADB_PW and ADMIN_PW from the answers file and removes it. Returns 1 (dialogs) when
+# there is no usable file; an unsafe or incomplete file is removed without being used.
+read_answers() {
+    MARIADB_PW=; ADMIN_PW=
+    [ -e "$ANSWERS" ] || [ -L "$ANSWERS" ] || return 1
+    if [ -L "$ANSWERS" ] || [ ! -f "$ANSWERS" ] \
+        || [ "$(stat -c '%u %a' "$ANSWERS" 2>/dev/null)" != "$(id -u) 600" ]; then
+        rm -f "$ANSWERS"
+        log "$ANSWERS is not a regular file owned by $(id -un) with mode 0600: removed unused"
+        return 1
     fi
-    return $salida
-}
-
-start() {
-    ret=0
-
-    /usr/bin/issabel-admin-passwords --init
-    ret=$?
-
-    /sbin/amportal chown >/dev/null 2>&1
-
-    [ $ret -eq 0 -a -d /var/lock/subsys ] && touch /var/lock/subsys/issabel-firstboot
-
-    return $ret
-}
-
-stop(){
-    [ -f "/var/lock/subsys/issabel-firstboot" ] && rm -f /var/lock/subsys/issabel-firstboot
+    local line
+    while IFS= read -r line || [ -n "$line" ]; do
+        line=${line%$'\r'}
+        case $line in
+            ISSABEL_MARIADB_PASSWORD=*) MARIADB_PW=${line#*=} ;;
+            ISSABEL_ADMIN_PASSWORD=*)   ADMIN_PW=${line#*=} ;;
+        esac
+    done < "$ANSWERS"
+    rm -f "$ANSWERS"
+    if [ -z "$MARIADB_PW" ] || [ -z "$ADMIN_PW" ]; then
+        MARIADB_PW=; ADMIN_PW=
+        log "$ANSWERS lacks ISSABEL_MARIADB_PASSWORD or ISSABEL_ADMIN_PASSWORD: removed, dialogs instead"
+        return 1
+    fi
     return 0
 }
 
-# Ver cómo se nos llamó.
-case "$1" in
-  start)
-    start
-    ;;
-  stop)
-    stop
-    ;;
-  *)
-    echo $"Usage: $0 {start|stop}"
-    exit 1
-esac
+set_passwords() {
+    local rc
+    if read_answers; then
+        log "passwords from the answers file"
+        ISSABEL_MARIADB_PASSWORD=$MARIADB_PW ISSABEL_ADMIN_PASSWORD=$ADMIN_PW "$ADMIN_PASSWORDS" --cli init
+        rc=$?
+        MARIADB_PW=; ADMIN_PW=
+        return $rc
+    fi
+    "$ADMIN_PASSWORDS" --init
+}
 
-exit $?
+start_fail2ban() {
+    # fail2ban.service is PartOf=firewalld.service: stopping firewalld stops it too
+    systemctl -q is-enabled fail2ban.service 2>/dev/null && systemctl start fail2ban.service >/dev/null 2>&1
+    return 0
+}
+
+activate_firewall() {
+    if [ ! -x "$FWCONFIG" ]; then
+        log "issabel-security is not installed: firewall unchanged"
+        return 0
+    fi
+    "$FWCONFIG" --isactive >/dev/null 2>&1 && return 0
+    log "activating the Issabel firewall (firewalld is disabled)"
+    systemctl disable --now firewalld.service >/dev/null 2>&1
+    if sqlite3 "$IPTABLES_DB" "UPDATE tmp_execute SET first_time = 0" && "$FWCONFIG" --load; then
+        sqlite3 "$IPTABLES_DB" "UPDATE tmp_execute SET exec_in_sys = 1"
+        systemctl enable issabel-firewall.service >/dev/null 2>&1
+        start_fail2ban
+        return 0
+    fi
+    log "the Issabel firewall could not be activated: firewalld enabled again (Security > Firewall)"
+    sqlite3 "$IPTABLES_DB" "UPDATE tmp_execute SET first_time = 1"
+    systemctl enable --now firewalld.service >/dev/null 2>&1
+    start_fail2ban
+    return 1
+}
+
+first_boot=0
+[ -e "$PENDING" ] && first_boot=1
+dmesg -D 2>/dev/null
+trap 'dmesg -E 2>/dev/null' EXIT
+
+set_passwords
+rc=$?
+[ -x "$AMPORTAL" ] && "$AMPORTAL" chown >/dev/null 2>&1
+if [ $rc -eq 0 ] && [ $first_boot -eq 1 ]; then
+    activate_firewall || rc=1
+fi
+[ $rc -eq 0 ] && rm -f "$PENDING"
+exit $rc

@@ -25,7 +25,11 @@ Requires: coreutils
 Requires: cracklib
 Requires: issabel-config_helpers
 
-Requires(post): chkconfig, coreutils
+Requires(post): systemd, coreutils, grep
+Requires(preun): systemd
+Requires(postun): systemd
+# activación del firewall en el primer arranque (si issabel-security está instalado)
+Requires: sqlite
 Obsoletes: elastix-firstboot
 Provides: elastix-firstboot
 
@@ -47,68 +51,36 @@ databases on their own, or delegate this task to this package.
 %install
 rm -rf $RPM_BUILD_ROOT
 
-mkdir -p $RPM_BUILD_ROOT/etc/init.d/
 mkdir -p $RPM_BUILD_ROOT/var/spool/issabel-mysqldbscripts/
 mkdir -p $RPM_BUILD_ROOT/usr/share/issabel-firstboot/
 mkdir -p $RPM_BUILD_ROOT/usr/bin/
 mkdir -p $RPM_BUILD_ROOT/usr/sbin/
 mkdir -p $RPM_BUILD_ROOT/usr/local/sbin/
-cp issabel-firstboot $RPM_BUILD_ROOT/etc/init.d/
+# Paso de primer arranque y sus unidades systemd, empaquetados (antes %post las escribía con
+# heredocs y no pertenecían a ningún paquete; había además un script SysV y chkconfig)
+install -D -m 0755 issabel-firstboot $RPM_BUILD_ROOT%{_libexecdir}/issabel-firstboot
+install -D -m 0644 issabel-firstboot.service $RPM_BUILD_ROOT%{_prefix}/lib/systemd/system/issabel-firstboot.service
+install -D -m 0644 amportal-reload.service $RPM_BUILD_ROOT%{_prefix}/lib/systemd/system/amportal-reload.service
+# marcador: contraseñas aún sin definir (lo crea %post, lo borra el primer arranque)
+mkdir -p $RPM_BUILD_ROOT/var/lib/issabel-firstboot
+touch $RPM_BUILD_ROOT/var/lib/issabel-firstboot/pending
 cp change-passwords issabel-admin-passwords $RPM_BUILD_ROOT/usr/bin/
 cp generate_self_signed.sh $RPM_BUILD_ROOT/usr/local/sbin
 mv compat-dbscripts/ $RPM_BUILD_ROOT/usr/share/issabel-firstboot/
 
 %post
-
-if [ -d /etc/systemd ] ; then
-    cat > /usr/lib/systemd/system/issabel-firstboot.service <<'ISSABELFIRSTBOOT'
-[Unit]
-Description=issabel-firstboot.service
-# Los diálogos se ejecutan en tty1 antes de su prompt de login (como initial-setup). Un
-# "chvt 2" hacía que logind iniciara un getty en tty2 cuyo vhangup mataba este
-# servicio con SIGHUP antes de mostrar cualquier diálogo.
-After=mariadb.service
-After=asterisk.service
-Before=getty@tty1.service
-
-[Service]
-Type=oneshot
-ExecStart=/bin/bash -c "dmesg -D; /usr/bin/issabel-admin-passwords --init; rc=$?; dmesg -E; exit $rc"
-ExecReload=/bin/kill -HUP $MAINPID
-RemainAfterExit=no
-WorkingDirectory=/
-Environment=TERM=linux
-StandardInput=tty
-StandardOutput=tty
-TTYPath=/dev/tty1
-TTYReset=yes
-TTYVHangup=yes
-
-[Install]
-WantedBy=default.target
-ISSABELFIRSTBOOT
-    systemctl enable issabel-firstboot.service
-
-    cat > /usr/lib/systemd/system/amportal-reload.service <<'AMPORTALRELOAD'
-[Unit]
-Description=amportal-reload.service
-After=asterisk.service
-
-[Service]
-Type=oneshot
-ExecStart=/usr/sbin/amportal a r
-RemainAfterExit=no
-WorkingDirectory=/
-
-[Install]
-WantedBy=default.target
-
-AMPORTALRELOAD
-    systemctl enable amportal-reload.service
+if [ $1 -eq 1 ] ; then
+    # instalación nueva: el primer arranque pide las contraseñas (los presets llegan con
+    # tlania-release; hasta entonces se habilitan aquí, como antes)
+    systemctl --no-reload enable issabel-firstboot.service amportal-reload.service > /dev/null 2>&1 || :
 else
-    chkconfig --del issabel-firstboot
-    chkconfig --add issabel-firstboot
-    chkconfig --level 2345 issabel-firstboot on
+    # actualización: los enlaces SysV de versiones anteriores (/etc/init.d ya no existe)
+    rm -f /etc/rc.d/rc[0-6].d/[SK][0-9][0-9]issabel-firstboot
+fi
+systemctl daemon-reload > /dev/null 2>&1 || :
+# primer arranque pendiente mientras la contraseña root de MariaDB no esté definida
+if ! grep -qs '^mysqlrootpwd=' /etc/issabel.conf ; then
+    touch /var/lib/issabel-firstboot/pending
 fi
 
 # Los siguientes scripts se colocan en el directorio spool si la base de datos
@@ -155,10 +127,13 @@ if [ $1 -eq 2 ] ; then
 	fi
 fi
 
-# Si se está actualizando, asegurar que issabel-firstboot se ejecute ahora al apagar
-if [ $1 -eq 2 ] ; then
-    touch /var/lock/subsys/issabel-firstboot
+%preun
+if [ $1 -eq 0 ] ; then
+    systemctl --no-reload disable issabel-firstboot.service amportal-reload.service > /dev/null 2>&1 || :
 fi
+
+%postun
+systemctl daemon-reload > /dev/null 2>&1 || :
 
 %posttrans
 # Sistemas ya instalados: borrar la cuenta root@'%' que creaban las versiones anteriores
@@ -172,7 +147,11 @@ rm -rf $RPM_BUILD_ROOT
 
 %files
 %defattr(-, root, root)
-%attr(755, root, root) /etc/init.d/*
+%attr(0755, root, root) %{_libexecdir}/issabel-firstboot
+%attr(0644, root, root) %{_prefix}/lib/systemd/system/issabel-firstboot.service
+%attr(0644, root, root) %{_prefix}/lib/systemd/system/amportal-reload.service
+%dir %attr(0700, root, root) /var/lib/issabel-firstboot
+%ghost /var/lib/issabel-firstboot/pending
 %dir %{_localstatedir}/spool/issabel-mysqldbscripts/
 /usr/share/issabel-firstboot/compat-dbscripts/02-asteriskuser-password.sql
 /usr/bin/change-passwords
@@ -189,6 +168,24 @@ rm -rf $RPM_BUILD_ROOT
 - First boot no longer shows the Issabel Patreon dialog (and its fake disk
   erase gauge); issabel-patreon is removed.
 - License tag in SPDX form (GPL-3.0-or-later), matching the license texts and source headers (license text file added).
+- issabel-firstboot.service and amportal-reload.service are packaged files
+  (the %%post heredocs wrote them and no package owned them); the SysV script
+  /etc/init.d/issabel-firstboot, its rc.d links and the chkconfig fallback are
+  gone. The unit runs /usr/libexec/issabel-firstboot only while passwords are
+  pending (/var/lib/issabel-firstboot/pending, created by %%post while
+  /etc/issabel.conf has no mysqlrootpwd) or install_amp is deferred
+  (/installamp); units are disabled on erase.
+- First boot accepts an answers file /etc/issabel-firstboot.answers (root,
+  0600, ISSABEL_MARIADB_PASSWORD= / ISSABEL_ADMIN_PASSWORD=): read once and
+  removed before the passwords are applied, passed to issabel-admin-passwords
+  --cli init in the environment only; an unsafe or incomplete file is removed
+  unused and the dialogs run.
+- First boot activates the Issabel firewall (nftables inet issabel) in the
+  same step as the passwords, as Security > Firewall > Activate FireWall does
+  (firewalld disabled, first_time = 0, fwconfig --load, exec_in_sys = 1,
+  fail2ban started again); if loading fails firewalld is enabled again and the
+  step is retried on the next boot. Installed systems (no pending marker) are
+  never touched.
 - The deferred install_amp (/installamp) removes its marker only after a
   successful run (a failure is retried on the next boot), gets the MariaDB
   root password in IPBX_INSTALL_DBPASS when it is already set, and logs to

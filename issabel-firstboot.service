@@ -1,0 +1,26 @@
+[Unit]
+Description=Issabel first boot setup (passwords, firewall, deferred IssabelPBX install)
+# Runs only while there is something to do: passwords not set yet (marker created by the
+# issabel-firstboot package) or install_amp deferred by the issabelPBX package.
+ConditionPathExists=|/var/lib/issabel-firstboot/pending
+ConditionPathExists=|/installamp
+# The dialogs run on tty1 before its login prompt (as initial-setup does). A "chvt 2" made
+# logind start a getty on tty2 whose vhangup killed this service (SIGHUP) before any dialog.
+After=mariadb.service
+After=asterisk.service
+Before=getty@tty1.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/issabel-firstboot
+RemainAfterExit=no
+WorkingDirectory=/
+Environment=TERM=linux
+StandardInput=tty
+StandardOutput=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+
+[Install]
+WantedBy=default.target

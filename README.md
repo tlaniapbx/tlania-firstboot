@@ -57,8 +57,20 @@ trabajo; `master` es una copia sin cambios del original.
   `md5_password` queda vacío salvo que `admin` sea usuario de portknock.
 - Prueba: `php tests/admin_passwords_test.php`.
 
-**Configuración sin interacción:** además del diálogo interactivo del primer arranque en tty2,
-las contraseñas se pueden fijar sin terminal:
+**Primer arranque:** `issabel-firstboot.service` (unidad empaquetada, sin script SysV) corre
+`/usr/libexec/issabel-firstboot` en `tty1` solo mientras haya trabajo pendiente: contraseñas sin
+definir (`/var/lib/issabel-firstboot/pending`, lo crea el paquete) o `install_amp` diferido por
+issabelPBX (`/installamp`). En ese paso ejecuta `install_amp` si quedó pendiente, fija las
+contraseñas y, en el mismo paso, activa el firewall de Issabel (tabla nftables `inet issabel`) y
+desactiva firewalld, como *Seguridad → Firewall → Activate FireWall*; si las reglas no cargan,
+firewalld vuelve a activarse. Sin diálogos: un archivo de respuestas
+`/etc/issabel-firstboot.answers` (root, modo `0600`) con las líneas
+`ISSABEL_MARIADB_PASSWORD=...` e `ISSABEL_ADMIN_PASSWORD=...` se lee una sola vez y se borra
+antes de aplicar las contraseñas (nunca en argv ni en el journal); un archivo con otro dueño o
+modo se borra sin usarse y se muestran los diálogos.
+
+**Configuración sin interacción:** además del primer arranque, las contraseñas se pueden fijar
+sin terminal:
 
 ```bash
 issabel-admin-passwords --cli init '<contraseña-root-de-mariadb>' '<contraseña-admin>'
