@@ -55,7 +55,6 @@ mkdir -p $RPM_BUILD_ROOT/usr/sbin/
 mkdir -p $RPM_BUILD_ROOT/usr/local/sbin/
 cp issabel-firstboot $RPM_BUILD_ROOT/etc/init.d/
 cp change-passwords issabel-admin-passwords $RPM_BUILD_ROOT/usr/bin/
-cp issabel-patreon $RPM_BUILD_ROOT/usr/bin/
 cp generate_self_signed.sh $RPM_BUILD_ROOT/usr/local/sbin
 mv compat-dbscripts/ $RPM_BUILD_ROOT/usr/share/issabel-firstboot/
 
@@ -178,7 +177,6 @@ rm -rf $RPM_BUILD_ROOT
 /usr/share/issabel-firstboot/compat-dbscripts/02-asteriskuser-password.sql
 /usr/bin/change-passwords
 /usr/bin/issabel-admin-passwords
-/usr/bin/issabel-patreon
 %attr(755, root, root) /usr/local/sbin/generate_self_signed.sh
 
 %changelog
@@ -188,6 +186,8 @@ rm -rf $RPM_BUILD_ROOT
   The implicit root@'%' (same hash as root@localhost) is dropped when the
   password changes and by %posttrans on installed systems
   (--drop-implicit-remote-root); a root@'%' with its own password is kept.
+- First boot no longer shows the Issabel Patreon dialog (and its fake disk
+  erase gauge); issabel-patreon is removed.
 
 * Wed Nov 18 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-6
 - issabel-firstboot.service shows its dialogs on tty1 before the login
