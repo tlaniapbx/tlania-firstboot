@@ -1,6 +1,9 @@
 [Unit]
 Description=TlaniaPBX configuration reload (amportal a r) after Asterisk starts
 After=asterisk.service
+# never while the first boot sets the passwords or runs install_amp (both rewrite what amportal
+# reloads); a oneshot ordered after it waits until it has finished
+After=tlania-firstboot.service
 ConditionPathExists=/usr/sbin/amportal
 
 [Service]

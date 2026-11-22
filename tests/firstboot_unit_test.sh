@@ -36,6 +36,8 @@ check "still after mariadb and asterisk" 'grep -q "^After=.*mariadb.service" <<<
 check "kernel messages re-enabled even when the dialogs fail (trap)" 'grep -q "trap .*dmesg -E" "$root/tlania-firstboot" && grep -q "dmesg -D" "$root/tlania-firstboot"'
 check "starts mariadb and asterisk for install_amp (Wants)" 'grep -qx "Wants=mariadb.service asterisk.service" <<< "$unit"'
 check "amportal-reload runs amportal a r" 'grep -qx "ExecStart=/usr/sbin/amportal a r" "$reloadf"'
+# T17.3: amportal a r never races the first boot (passwords, install_amp): ordered after it
+check "amportal-reload waits for the first boot (After=tlania-firstboot.service)" 'grep -qx "After=tlania-firstboot.service" "$reloadf"'
 
 # T14.3b: the unit names stay mariadb.service / asterisk.service on Debian 13; pinned against
 # the platform layer of the sibling checkout ../tlania-config_helpers

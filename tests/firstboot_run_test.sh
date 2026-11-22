@@ -34,15 +34,19 @@ mkdir -p "$tmp/bin" "$tmp/lib"
 for c in sqlite3 dmesg logger; do
     printf '#!/bin/bash\necho "%s $*" >> "$LOG"\nexit 0\n' "$c" > "$tmp/bin/$c"
 done
-# systemctl: firewalld.service is active unless NO_FIREWALLD=1 (no firewalld package: unit not
-# found, exit 4 as systemctl is-active prints for an unknown unit) or FIREWALLD_INACTIVE=1
-# (installed, not running)
+# systemctl: by default there is no firewalld package, as on Debian 13 (unit not found: exit 4
+# as systemctl is-active gives for an unknown unit, 5 for the other verbs). The EL heritage
+# code stays (T14.6 kept stop_firewalld), so FIREWALLD=active (installed and running) and
+# FIREWALLD=inactive (installed, not running) remain covered.
 cat > "$tmp/bin/systemctl" <<'EOF'
 #!/bin/bash
 echo "systemctl $*" >> "$LOG"
 if [[ "$*" == *firewalld.service* ]]; then
-    [ -n "${NO_FIREWALLD:-}" ] && { [[ "$*" == *is-active* ]] && exit 4; exit 5; }
-    [ -n "${FIREWALLD_INACTIVE:-}" ] && [[ "$*" == *is-active* ]] && exit 3
+    case ${FIREWALLD:-} in
+        active) exit 0 ;;
+        inactive) [[ "$*" == *is-active* ]] && exit 3; exit 0 ;;
+        *) [[ "$*" == *is-active* ]] && exit 4; exit 5 ;;
+    esac
 fi
 exit 0
 EOF
@@ -112,10 +116,24 @@ grep -qx 'env maria=Maria.Pw-1 admin=Admin Pw_2' <<< "$log" && ok "passwords in 
 [ ! -e "$answers" ] && ok "answers file removed" || bad "answers file left"
 grep -qE 'Maria\.Pw|Admin Pw' <<< "$out" && bad "a password in the output: $out" || ok "no password in the output"
 grep -v '^env ' <<< "$log" | grep -qE 'Maria\.Pw|Admin Pw' && bad "a password in some argv" || ok "no password in any argv"
-grep -qx 'systemctl disable firewalld.service' <<< "$log" && ok "firewalld disabled" || bad "firewalld not disabled"
+grep -q 'systemctl stop firewalld\|systemctl disable firewalld' <<< "$log" \
+    && bad "Debian default (no firewalld): stop/disable of a unit that does not exist: $log" \
+    || ok "Debian default (no firewalld): no stop or disable attempted"
 grep -qx 'sqlite3 '"$tmp"'/iptables.db UPDATE tmp_execute SET first_time = 0' <<< "$log" \
     && ok "firewall marked active (first_time = 0)" || bad "first_time not cleared"
 grep -qx 'fwconfig --load' <<< "$log" && ok "fwconfig --load" || bad "no fwconfig --load"
+p=$(line_no 'passwords --cli init'); g=$(line_no 'nft -f - table inet tlania_firstboot_guard {')
+l=$(line_no 'fwconfig --load'); v=$(grep -n -x 'fwconfig --isactive' <<< "$log" | tail -1 | cut -d: -f1)
+x=$(line_no 'nft delete table inet tlania_firstboot_guard')
+[ -n "$p" ] && [ -n "$g" ] && [ -n "$l" ] && [ -n "$v" ] && [ -n "$x" ] \
+    && [ "$p" -lt "$g" ] && [ "$g" -lt "$l" ] && [ "$l" -lt "$v" ] && [ "$v" -lt "$x" ] \
+    && ok "order: passwords, guard table, rules loaded and verified, guard removed" \
+    || bad "order wrong:
+$log"
+
+# 1b. EL heritage: an active firewalld is stopped and disabled under the guard, before the load
+reset; answers_file 600; touch "$pending"; FIREWALLD=active run
+grep -qx 'systemctl disable firewalld.service' <<< "$log" && ok "active firewalld disabled" || bad "firewalld not disabled"
 p=$(line_no 'passwords --cli init'); g=$(line_no 'nft -f - table inet tlania_firstboot_guard {')
 s=$(line_no 'systemctl stop firewalld.service'); d=$(line_no 'systemctl disable firewalld.service')
 l=$(line_no 'fwconfig --load'); v=$(grep -n -x 'fwconfig --isactive' <<< "$log" | tail -1 | cut -d: -f1)
@@ -127,6 +145,7 @@ x=$(line_no 'nft delete table inet tlania_firstboot_guard')
     || bad "order wrong:
 $log"
 grep -q 'disable --now firewalld' <<< "$log" && bad "firewalld stopped without a guard" || ok "firewalld never stopped without the guard"
+reset; answers_file 600; touch "$pending"; run
 grep -qx 'sqlite3 '"$tmp"'/iptables.db UPDATE tmp_execute SET exec_in_sys = 1' <<< "$log" \
     && ok "rules marked executed (exec_in_sys = 1)" || bad "exec_in_sys not set"
 grep -qx 'systemctl enable tlania-firewall.service' <<< "$log" && ok "tlania-firewall enabled" || bad "tlania-firewall not enabled"
@@ -179,7 +198,7 @@ reset; touch "$pending" "$installamp"; PW_RC=1 run
 # 6. firewalld present and active, the rules fail to load: firewalld stays stopped (it is not
 #    the fallback any more), the guard is removed, flag reset, only the firewall step is left
 #    for the next boot (passwords done), and that retry runs no password step
-reset; touch "$pending"; FW_LOAD_RC=1 run
+reset; touch "$pending"; FIREWALLD=active FW_LOAD_RC=1 run
 grep -q 'enable --now firewalld\|start firewalld' <<< "$log" && bad "failed load: firewalld started again: $log" \
     || ok "failed load: firewalld is not started again"
 grep -q '^firewall-cmd' <<< "$log" && bad "failed load: firewall-cmd polled" || ok "failed load: no firewall-cmd"
@@ -210,13 +229,13 @@ grep -q '^systemctl .*firewalld\|fwconfig --load' <<< "$log" && bad "no guard: f
 [ "$rc" != 0 ] && [ -e "$fwpending" ] && ok "no guard: firewall retried on the next boot" || bad "no guard: rc $rc"
 
 # 6d. firewalld installed but not running: left alone (not stopped, not disabled), rules loaded
-reset; touch "$fwpending"; FIREWALLD_INACTIVE=1 run
+reset; touch "$fwpending"; FIREWALLD=inactive run
 [ "$rc" = 0 ] && [ ! -e "$fwpending" ] && ok "inactive firewalld: firewall activated" || bad "inactive firewalld: rc $rc: $log"
 grep -q 'systemctl stop firewalld\|systemctl disable firewalld' <<< "$log" && bad "inactive firewalld stopped/disabled: $log" \
     || ok "inactive firewalld: not stopped nor disabled"
 
 # 6e. no firewalld package (Debian): nothing to stop, the Tlania rules load, the guard goes away
-reset; touch "$fwpending"; NO_FIREWALLD=1 run
+reset; touch "$fwpending"; run
 [ "$rc" = 0 ] && [ ! -e "$fwpending" ] && ok "no firewalld: firewall activated" || bad "no firewalld: rc $rc: $log"
 grep -qx 'nft delete table inet tlania_firstboot_guard' <<< "$log" && ok "no firewalld: guard removed" || bad "no firewalld: guard left: $log"
 grep -q 'systemctl stop firewalld\|systemctl disable firewalld' <<< "$log" && bad "no firewalld: stop/disable attempted: $log" \
@@ -226,7 +245,7 @@ grep -qx 'systemctl enable tlania-firewall.service' <<< "$log" && grep -qx 'sqli
 
 # 6f. no firewalld package and the load fails: the guard is removed (it would block every new
 #     connection on every boot); retried on the next boot
-reset; touch "$fwpending"; NO_FIREWALLD=1 FW_LOAD_RC=1 run
+reset; touch "$fwpending"; FW_LOAD_RC=1 run
 [ "$rc" != 0 ] && [ -e "$fwpending" ] && ok "no firewalld, failed load: retried on the next boot" || bad "no firewalld, failed load: rc $rc"
 grep -qx 'nft delete table inet tlania_firstboot_guard' <<< "$log" && ok "no firewalld, failed load: no lockout (guard removed)" \
     || bad "no firewalld, failed load: guard left: $log"

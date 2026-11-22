@@ -1,3 +1,27 @@
+tlania-firstboot (5.0.0.11) trixie; urgency=medium
+
+  * T17.3, first boot on Debian 13:
+  * generate_self_signed.sh: an existing pair exits 0 after reading only
+    file.tls_key and file.tls_cert (file.apache_ssl_vhost is optional and
+    read after that check); the key group comes from group.tls_key; the web
+    server is reloaded (systemctl reload-or-restart of platform_unit apache)
+    and a failed reload or a2ensite is reported with exit 3 (W2 review);
+    the certificate carries subjectAltName DNS:<host name>.
+  * tlania-admin-passwords: Asterisk is restarted through unit.asterisk once
+    the deferred install_amp, sip2pjsip and the post-install-amp hooks ran
+    (tlania-asterisk ships no /etc/asterisk); the exit status and message of
+    generate_self_signed.sh are reported instead of discarded.
+  * amportal-reload.service is ordered after tlania-firstboot.service.
+  * Depends: nftables, systemd and mariadb-client-core (programs the first
+    boot runs, the last one owns /usr/bin/mariadb);
+    Recommends: tlania-asterisk, tlania-framework, tlania-security,
+    tlaniapbx (programs it runs only when they are installed).
+  * Tests: depends_test.sh (each command resolved with dpkg -S), new
+    self_signed_test.sh cases, the no-firewalld path as the default case of
+    firstboot_run_test.sh, no_patreon_dialog_test.sh reads the built .deb.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Sun, 22 Nov 2026 12:00:00 -0600
+
 tlania-firstboot (5.0.0.10) trixie; urgency=medium
 
   * First Debian package (Phase 15, T15.4b). Version 5.0.0.10 continues the

@@ -512,8 +512,16 @@ if (!function_exists('action_installTlaniaPBX')) {
     // the default paths of the deferred install, never the real /installamp of this machine
     $s2p = "$scratch/sip2pjsip"; $s2pLog = "$scratch/s2p.log";
     $hooks = "$scratch/post-install-amp"; $hooksLog = "$scratch/hooks.log";
+    // systemctl stand-in: logs its argv and whether the hooks already ran (T17.3 restart order)
+    $ctl = "$scratch/systemctl"; $ctlLog = "$scratch/ctl.log";
     $GLOBALS['g_installamp'] = array('marker' => $marker, 'install_amp' => $amp, 'log' => $ampOut,
-        'attempts' => $attempts, 'max' => 3, 'sip2pjsip' => $s2p, 'post_install_amp' => $hooks);
+        'attempts' => $attempts, 'max' => 3, 'sip2pjsip' => $s2p, 'post_install_amp' => $hooks,
+        'systemctl' => $ctl);
+    $GLOBALS['TLANIA_PLATFORM_FILE'] = $LAYER_DEBIAN;
+    file_put_contents($ctl, "#!/bin/sh\nprintf 'CTL %s\\n' \"\$*\" >> ".escapeshellarg($ctlLog)."\n"
+        ."[ -e ".escapeshellarg($hooksLog)." ] && echo after-hooks >> ".escapeshellarg($ctlLog)."\n"
+        ."[ \"\${CTL_RC:-0}\" = 0 ] || echo 'Job for asterisk.service failed.' >&2\nexit \${CTL_RC:-0}\n");
+    chmod($ctl, 0755);
     file_put_contents($s2p, "#!/bin/sh\nprintf 'S2P %s\\n' \"\$*\" >> ".escapeshellarg($s2pLog)."\nexit \${S2P_RC:-0}\n");
     chmod($s2p, 0755);
     // post-install-amp runner of tlaniaPBX (F1): logs its argv and whether sip2pjsip already ran
@@ -546,8 +554,19 @@ if (!function_exists('action_installTlaniaPBX')) {
     check(read_log($hooksLog) === "HOOKS \nafter-s2p\n",
         'after a successful deferred install_amp: post-install-amp runs once, without arguments, after sip2pjsip');
     check(strpos((string)@file_get_contents($ampOut), 'hooks output') !== FALSE, 'post-install-amp output kept in the install log');
-    @unlink($ampLog); @unlink($s2pLog); @unlink($hooksLog); touch($marker); putenv('AMP_RC=1');
+    // T17.3: tlania-asterisk ships no /etc/asterisk, so Asterisk ran without configuration until
+    // install_amp wrote it: a restart (not a reload) of unit.asterisk once the hooks ran
+    check(read_log($ctlLog) === "CTL restart asterisk.service\nafter-hooks\n",
+        'after a successful deferred install_amp: Asterisk restarted (platform unit asterisk.service) after the hooks');
+    // a failed restart is reported (install log and output), the deferred install stays done
+    @unlink($ctlLog); touch($marker); putenv('CTL_RC=1');
+    ob_start(); $r = action_installTlaniaPBX('en', $marker, $amp, $ampOut); $o = ob_get_clean(); putenv('CTL_RC');
+    check($r === TRUE && !file_exists($marker) && strpos($o, 'asterisk.service') !== FALSE
+        && strpos((string)@file_get_contents($ampOut), 'Job for asterisk.service failed.') !== FALSE,
+        'a failed Asterisk restart is reported with the unit name and its output in the install log');
+    @unlink($ampLog); @unlink($s2pLog); @unlink($hooksLog); @unlink($ctlLog); touch($marker); putenv('AMP_RC=1');
     ob_start(); $r = action_installTlaniaPBX('en', $marker, $amp, $ampOut); ob_end_clean();
+    check(!file_exists($ctlLog), 'failed install_amp: Asterisk is not restarted');
     check($r === FALSE && file_exists($marker), 'failed install_amp keeps the marker (retried on the next boot)');
     check(!file_exists($s2pLog), 'failed install_amp: sip2pjsip is not run');
     check(!file_exists($hooksLog), 'failed install_amp: post-install-amp is not run');
@@ -631,6 +650,26 @@ check(strpos($src, "'post_install_amp' => '/usr/libexec/tlaniapbx/post-install-a
 check(strpos($cliInit, 'action_installTlaniaPBX(') !== FALSE, '--cli init runs the deferred install_amp');
 check(strpos($cliInit, 'generate_self_signed_with_extended_key_usage()') !== FALSE,
     '--cli init creates the self-signed certificate like --init');
+check(strpos($src, "'systemctl'   => '/usr/bin/systemctl'") !== FALSE, 'the restart uses /usr/bin/systemctl');
+
+// ------------- T17.3 (W2 review R4): the status of generate_self_signed.sh is not discarded
+if (!function_exists('run_generate_self_signed')) {
+    check(FALSE, 'run_generate_self_signed() exists');
+} else {
+    $gss = "$scratch/gss.sh";
+    file_put_contents($gss, "#!/bin/sh\necho 'generate_self_signed: the TLS pair was created but apache2.service could not be reloaded' >&2\nexit \${GSS_RC:-0}\n");
+    chmod($gss, 0755);
+    $h = fopen('php://memory', 'w+');
+    putenv('GSS_RC=3'); $rc = run_generate_self_signed($gss, $h); putenv('GSS_RC');
+    rewind($h); $e = stream_get_contents($h);
+    check($rc === 3 && strpos($e, 'apache2.service could not be reloaded') !== FALSE && strpos($e, 'exit 3') !== FALSE,
+        'a failing generate_self_signed.sh is reported with its exit status and message');
+    $h = fopen('php://memory', 'w+');
+    $rc = run_generate_self_signed($gss, $h); rewind($h);
+    check($rc === 0 && stream_get_contents($h) === '', 'a successful generate_self_signed.sh reports nothing');
+    check(strpos($src, "'/usr/libexec/tlania-firstboot/generate_self_signed.sh'") !== FALSE,
+        'the installed generate_self_signed.sh path is /usr/libexec/tlania-firstboot/');
+}
 
 // ------------------- F2: a spool shell script may remove itself (tlania-webmail-config does)
 $GLOBALS['g_cli_mode'] = TRUE;

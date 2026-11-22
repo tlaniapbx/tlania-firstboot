@@ -53,16 +53,36 @@ apt-get install ../tlania-config-helpers_*_all.deb ../tlania-firstboot_*_all.deb
 - `purge` borra `/var/lib/tlania-firstboot`, los permisos encolados y la cola si queda vacía;
   `/etc/tlania.conf` nunca se borra (guarda credenciales que leen otros paquetes).
 - Al crear el par TLS, `generate_self_signed.sh` habilita el sitio HTTPS de Tlania
-  (`tlania-ssl`, de tlania-framework) y reinicia Apache.
-- Pruebas del paquete: `tests/deb_package_test.sh` y `tests/firstboot_unit_test.sh` (leen el
-  `.deb` de `$TLANIA_DEB_DIR`) y `tests/deb_lifecycle_test.sh` (como root: instalación,
+  (`tlania-ssl`, de tlania-framework) y recarga Apache con `systemctl reload-or-restart` sobre
+  la unidad de la capa de plataforma. Si el par ya existe termina con 0 sin leer otras claves de
+  la capa ni tocar nada. Si falla `a2ensite` o la recarga, lo informa con el nombre de la unidad
+  y termina con 3 (el par queda creado); `tlania-admin-passwords` muestra ese aviso en lugar de
+  descartarlo.
+- Después del `install_amp` diferido, de `sip2pjsip` y de los ganchos post-install-amp, el
+  primer arranque reinicia Asterisk (`systemctl restart` de `unit.asterisk`): tlania-asterisk no
+  instala `/etc/asterisk`, así que Asterisk arrancó sin configuración y una recarga no carga
+  módulos como `pbx_config`. Un reinicio fallido se informa y queda en
+  `/var/log/install_tlaniaPBX.log`.
+- `amportal-reload.service` se ordena después de `tlania-firstboot.service`: no recarga
+  tlaniaPBX mientras el primer arranque cambia contraseñas o ejecuta `install_amp`.
+- Dependencias: todo programa que ejecuta el primer arranque viene de un paquete de `Depends`
+  (por ejemplo `openssl`, `nftables`, `systemd`) o esencial; los programas de otros paquetes de
+  Tlania (`amportal`, `fwconfig`, `asterisk`, `a2ensite`) se usan solo si están instalados y sus
+  paquetes van en `Recommends`. Lo comprueba `tests/depends_test.sh`.
+- Instalación con d-i: d-i impide iniciar servicios en `/target`, así que `apt-get install
+  tlania` deja `/var/lib/tlania-firstboot/pending` e `/installamp`; el primer arranque hace el
+  trabajo diferido sin red.
+- Pruebas del paquete: `tests/deb_package_test.sh`, `tests/firstboot_unit_test.sh`,
+  `tests/no_patreon_dialog_test.sh` y `tests/depends_test.sh` (leen el `.deb` de
+  `$TLANIA_DEB_DIR`) y `tests/deb_lifecycle_test.sh` (como root: instalación,
   actualización, remove y purge). La CI es `.github/workflows/deb13.yml`.
 - `tlania-admin-passwords` toma la ruta y el grupo de la base SASL de la capa de plataforma
   (`/etc/sasldb2`, grupo `sasl` en Debian); las rutas de EL quedan como respaldo para datos
   restaurados de un sistema anterior.
 - `generate_self_signed.sh` crea una sola vez el par TLS en las rutas de la capa de plataforma
   (`/etc/ssl/tlania/tlania.{crt,key}`), clave `0640 root:ssl-cert`, con extendedKeyUsage
-  serverAuth,clientAuth por línea de comandos; ya no edita `openssl.cnf`.
+  serverAuth,clientAuth y subjectAltName `DNS:<nombre del equipo>` (los navegadores ignoran el
+  CN) por línea de comandos; ya no edita `openssl.cnf`.
 - La contraseña de root de MariaDB se fija con `ALTER USER … IDENTIFIED VIA unix_socket OR
   mysql_native_password`, que conserva el acceso de root por socket en Debian.
 - Al cambiar la contraseña de AMI, `tlania-admin-passwords` escribe `manager.conf`, recarga

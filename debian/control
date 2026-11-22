@@ -16,7 +16,9 @@ Depends: ${misc:Depends},
          dialog,
          kbd,
          mariadb-client,
+         mariadb-client-core,
          mariadb-server,
+         nftables,
          openssl,
          php-cli,
          php-pear,
@@ -26,7 +28,12 @@ Depends: ${misc:Depends},
          sasl2-bin,
          sqlite3,
          ssl-cert,
+         systemd,
          tlania-config-helpers (>= 5.0.0.10)
+Recommends: tlania-asterisk,
+            tlania-framework,
+            tlania-security,
+            tlaniapbx
 Description: first boot setup of the Tlania PBX distribution
  Steps that cannot be prepared when the system is installed from the
  image and run on its first boot instead: the MariaDB root and web
