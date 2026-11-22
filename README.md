@@ -123,9 +123,12 @@ antes. La tabla temporal se quita siempre, también si la carga falla (dejarla b
 web en cada arranque); el paso se reintenta en el siguiente arranque. Cada paso conserva su marcador hasta terminar bien, así un arranque posterior reintenta
 solo el paso que falló (nunca los diálogos de contraseñas ya fijadas). Sin diálogos: un archivo de respuestas
 `/etc/tlania-firstboot.answers` (root, modo `0600`) con las líneas
-`TLANIA_MARIADB_PASSWORD=...` y `TLANIA_ADMIN_PASSWORD=...` se lee una sola vez y se borra
-antes de aplicar las contraseñas (nunca en argv ni en el journal); un archivo con otro dueño o
-modo se borra sin usarse y se muestran los diálogos.
+`TLANIA_MARIADB_PASSWORD=...` y `TLANIA_ADMIN_PASSWORD=...` se conserva hasta que el primer
+arranque termina (sin marcadores pendientes, o solo un `/installamp` abandonado) y se borra
+entonces: un paso fallido o un corte de luz a mitad de `install_amp` se reanuda sin intervención
+con las mismas respuestas en el siguiente arranque. Las contraseñas nunca van en argv ni en el
+journal; un archivo con otro dueño o modo, o incompleto, se borra sin usarse y se muestran los
+diálogos.
 
 **Configuración sin interacción:** además del primer arranque, las contraseñas se pueden fijar
 sin terminal:

@@ -11,6 +11,10 @@ tlania-firstboot (5.0.0.11) trixie; urgency=medium
     the deferred install_amp, sip2pjsip and the post-install-amp hooks ran
     (tlania-asterisk ships no /etc/asterisk); the exit status and message of
     generate_self_signed.sh are reported instead of discarded.
+  * tlania-firstboot keeps /etc/tlania-firstboot.answers until the first
+    boot completes (every marker cleared, or only an abandoned /installamp)
+    and removes it then: a failed step or a power loss in the middle of
+    install_amp resumes unattended from the same answers on the next boot.
   * amportal-reload.service is ordered after tlania-firstboot.service.
   * Depends: nftables, systemd and mariadb-client-core (programs the first
     boot runs, the last one owns /usr/bin/mariadb);

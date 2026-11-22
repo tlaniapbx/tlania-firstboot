@@ -9,9 +9,12 @@
 #  1. tlania-admin-passwords runs the deferred install_amp and sets the MariaDB root and web
 #     admin passwords: with the dialogs (--init) or, when the answers file exists, without
 #     them (--cli init). The answers file (/etc/tlania-firstboot.answers, owned by root,
-#     mode 0600, lines TLANIA_MARIADB_PASSWORD=... and TLANIA_ADMIN_PASSWORD=...) is read
-#     once and removed before the passwords are applied; they travel in the environment of
-#     tlania-admin-passwords only, never in argv or in this script's output. A failed
+#     mode 0600, lines TLANIA_MARIADB_PASSWORD=... and TLANIA_ADMIN_PASSWORD=...) is kept
+#     until the first boot completes (no marker left, or only an abandoned /installamp) and
+#     removed then, so a failed step or a power loss resumes unattended from the same answers
+#     on the next boot; an unsafe or incomplete file is removed unused. The passwords travel
+#     in the environment of tlania-admin-passwords only, never in argv or in this script's
+#     output. A failed
 #     install_amp fails the step (no password set); after 3 failed install_amp runs
 #     (installamp-attempts) it is no longer run at boot and /installamp stays for the admin.
 #  2. On a first boot the Tlania firewall (nftables table inet tlania, tlania-security) is
@@ -41,20 +44,23 @@ AMPORTAL=${TLANIA_AMPORTAL:-/usr/sbin/amportal}
 # to the console (tty1) and to the journal
 log() { echo "tlania-firstboot: $*"; logger -t tlania-firstboot -- "$*" >/dev/null 2>&1; return 0; }
 
-# 0 when the deferred install_amp is still to be tried at boot
+# 0 when the deferred install_amp is still to be tried at boot; --quiet does not log the
+# abandoned case
 installamp_due() {
     [ -e "$INSTALLAMP" ] || return 1
     local n=0
     [ -f "$INSTALLAMP_ATTEMPTS" ] && n=$(tr -dc 0-9 < "$INSTALLAMP_ATTEMPTS" | head -c 9)
     [ "${n:-0}" -lt "$INSTALLAMP_MAX" ] && return 0
+    [ "${1:-}" = --quiet ] && return 1
     log "install_amp failed $n times: not retried at boot, $INSTALLAMP kept. Fix the cause" \
         "(/var/log/install_tlaniaPBX.log), then run /usr/src/tlaniaPBX/framework/install_amp" \
         "or remove $INSTALLAMP_ATTEMPTS to retry on the next boot"
     return 1
 }
 
-# Sets MARIADB_PW and ADMIN_PW from the answers file and removes it. Returns 1 (dialogs) when
-# there is no usable file; an unsafe or incomplete file is removed without being used.
+# Sets MARIADB_PW and ADMIN_PW from the answers file, which stays in place (removed by
+# first_boot_done once nothing is left to do). Returns 1 (dialogs) when there is no usable
+# file; an unsafe or incomplete file is removed without being used.
 read_answers() {
     MARIADB_PW=; ADMIN_PW=
     [ -e "$ANSWERS" ] || [ -L "$ANSWERS" ] || return 1
@@ -72,9 +78,9 @@ read_answers() {
             TLANIA_ADMIN_PASSWORD=*)   ADMIN_PW=${line#*=} ;;
         esac
     done < "$ANSWERS"
-    rm -f "$ANSWERS"
     if [ -z "$MARIADB_PW" ] || [ -z "$ADMIN_PW" ]; then
         MARIADB_PW=; ADMIN_PW=
+        rm -f "$ANSWERS"
         log "$ANSWERS lacks TLANIA_MARIADB_PASSWORD or TLANIA_ADMIN_PASSWORD: removed, dialogs instead"
         return 1
     fi
@@ -142,6 +148,15 @@ activate_firewall() {
     return 1
 }
 
+# The first boot is complete when no step is left for a boot: then the answers file, which
+# holds the passwords, is removed.
+first_boot_done() {
+    [ -e "$PENDING" ] || [ -e "$FW_PENDING" ] || installamp_due --quiet && return 0
+    [ -e "$ANSWERS" ] || [ -L "$ANSWERS" ] || return 0
+    rm -f "$ANSWERS" && log "first boot complete: $ANSWERS removed"
+    return 0
+}
+
 if [ "${1:-}" = --needed ]; then
     [ -e "$PENDING" ] || [ -e "$FW_PENDING" ] && exit 0
     installamp_due && exit 0
@@ -168,4 +183,5 @@ fi
 if [ $rc -eq 0 ] && [ -e "$FW_PENDING" ]; then
     if activate_firewall; then rm -f "$FW_PENDING"; else rc=1; fi
 fi
+[ $rc -eq 0 ] && first_boot_done
 exit $rc

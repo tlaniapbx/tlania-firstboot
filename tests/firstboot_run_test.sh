@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The first boot step (tlania-firstboot, run by tlania-firstboot.service):
 #  - passwords from the answers file (owner = the account running it, mode 0600) go to
-#    "tlania-admin-passwords --cli init" in the environment only, the file is read once and
-#    removed, and no password reaches argv or the output (the journal or the console);
+#    "tlania-admin-passwords --cli init" in the environment only, the file is kept until the
+#    first boot completes (a failed or killed step resumes from it) and removed then, and no
+#    password reaches argv or the output (the journal or the console);
 #  - an unsafe answers file is removed unused and the dialogs (--init) run instead;
 #  - on a first boot (pending marker) the product firewall is activated in the same step, as
 #    Security > Firewall > Activate FireWall does: a temporary nftables guard table holds while
@@ -54,6 +55,9 @@ cat > "$tmp/bin/admin-passwords" <<'EOF'
 #!/bin/bash
 echo "passwords $*" >> "$LOG"
 echo "env maria=${TLANIA_MARIADB_PASSWORD-<unset>} admin=${TLANIA_ADMIN_PASSWORD-<unset>}" >> "$LOG"
+# as action_installTlaniaPBX(): a successful install_amp removes /installamp; after 3 failures
+# (installamp-attempts) it is not run and the marker stays
+n=$(cat "$TLANIA_INSTALLAMP_ATTEMPTS" 2>/dev/null); [ "${PW_RC:-0}" = 0 ] && [ "${n:-0}" -lt 3 ] && rm -f "$TLANIA_INSTALLAMP_MARKER"
 exit "${PW_RC:-0}"
 EOF
 # --isactive: active once --load succeeded (FW_ACTIVE_RC forces it); FW_LOAD_INACTIVE: --load
@@ -274,6 +278,59 @@ echo 3 > "$attempts"; run --needed
 grep -q '^passwords\|^fwconfig\|^systemctl' <<< "$log" && bad "--needed ran a step: $log" || ok "--needed runs no step"
 touch "$pending"; run --needed
 [ "$rc" = 0 ] && ok "--needed: passwords still pending after an abandoned install -> 0" || bad "rc $rc"
+
+# 11. the answers file drives the whole first boot: it is kept (same content, 0600) until the
+#     first boot completes (every marker cleared), so a failed or interrupted step resumes
+#     unattended from the same answers on the next boot; then it is removed. No secret is
+#     ever printed.
+answers_intact() { [ -f "$answers" ] && [ "$(stat -c %a "$answers")" = 600 ] \
+    && [ "$(cat "$answers")" = "$(printf 'TLANIA_MARIADB_PASSWORD=Maria.Pw-1\r\nTLANIA_ADMIN_PASSWORD=Admin Pw_2')" ]; }
+no_secret_out() { ! grep -qE 'Maria\.Pw|Admin Pw' <<< "$out"; }
+# 11a. failed password/install step (install_amp failed): kept, then the retry uses it
+reset; answers_file 600; touch "$pending" "$installamp"; PW_RC=1 run
+[ "$rc" != 0 ] && answers_intact && no_secret_out && ok "failed install step: answers file kept (0600, unchanged)" \
+    || bad "failed install step: answers file lost or changed (rc $rc): $out"
+run
+grep -qx 'passwords --cli init' <<< "$log" && grep -qx 'env maria=Maria.Pw-1 admin=Admin Pw_2' <<< "$log" \
+    && ok "retry after a failed install step: same answers, no dialogs" || bad "retry: $log"
+[ "$rc" = 0 ] && [ ! -e "$pending" ] && [ ! -e "$fwpending" ] && [ ! -e "$answers" ] && no_secret_out \
+    && ok "first boot completed: markers cleared, answers file removed" || bad "completion: rc $rc $out"
+# 11b. power loss in the middle of the password/install step (the process is killed)
+cat > "$tmp/bin/admin-passwords-killed" <<'EOF'
+#!/bin/bash
+echo "passwords $*" >> "$LOG"
+kill -9 $PPID
+sleep 5
+EOF
+chmod +x "$tmp/bin/admin-passwords-killed"
+reset; answers_file 600; touch "$pending" "$installamp"
+out=$(LOG="$tmp/log" PATH="$tmp/bin:$PATH" TLANIA_FIRSTBOOT_ANSWERS="$answers" \
+    TLANIA_FIRSTBOOT_PENDING="$pending" TLANIA_FIRSTBOOT_FW_PENDING="$fwpending" \
+    TLANIA_INSTALLAMP_MARKER="$installamp" TLANIA_INSTALLAMP_ATTEMPTS="$attempts" \
+    TLANIA_ADMIN_PASSWORDS="$tmp/bin/admin-passwords-killed" TLANIA_FWCONFIG="$tmp/bin/fwconfig" \
+    TLANIA_IPTABLES_DB="$tmp/iptables.db" TLANIA_AMPORTAL="$tmp/bin/amportal" bash "$script" 2>&1 < /dev/null)
+answers_intact && [ -e "$pending" ] && ok "killed mid install step: answers file and marker kept" \
+    || bad "killed mid install step: answers file lost"
+run
+grep -qx 'passwords --cli init' <<< "$log" && [ "$rc" = 0 ] && [ ! -e "$answers" ] \
+    && ok "next boot after the power loss: resumed from the answers, completed, file removed" \
+    || bad "resume after power loss: rc $rc $log"
+# 11c. passwords set, firewall failed: kept until the firewall step succeeds
+reset; answers_file 600; touch "$pending"; FW_LOAD_RC=1 run
+[ "$rc" != 0 ] && [ -e "$fwpending" ] && answers_intact && ok "firewall step failed: answers file kept" \
+    || bad "firewall failed: answers lost (rc $rc)"
+run
+[ "$rc" = 0 ] && [ ! -e "$fwpending" ] && [ ! -e "$answers" ] && ok "firewall retried and done: answers file removed" \
+    || bad "firewall retry: rc $rc answers=$([ -e "$answers" ] && echo kept)"
+# 11d. install_amp abandoned (3 failures, not retried at boot) and the rest done: nothing at boot
+#      will read the file again, so it does not stay on disk
+reset; answers_file 600; touch "$pending" "$installamp"; echo 3 > "$attempts"; run
+[ "$rc" = 0 ] && [ ! -e "$pending" ] && [ ! -e "$fwpending" ] && [ -e "$installamp" ] && [ ! -e "$answers" ] \
+    && ok "abandoned install_amp, rest done: answers file removed, /installamp kept" \
+    || bad "abandoned install_amp: rc $rc answers=$([ -e "$answers" ] && echo kept)"
+# 11e. a deferred install_amp still due keeps the file even though passwords and firewall are done
+reset; answers_file 600; touch "$installamp"; echo 1 > "$attempts"; PW_RC=1 run
+answers_intact && ok "install_amp still due: answers file kept" || bad "install_amp due: answers lost"
 
 # 10. tlania-security not installed: passwords only
 reset; touch "$pending"; rm -f "$tmp/bin/fwconfig"; run
