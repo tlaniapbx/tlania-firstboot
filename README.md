@@ -31,9 +31,14 @@ trabajo; `master` es una copia sin cambios del original.
   `(mariadb-server or mariadb-server-any)`.
 - Las dependencias de archivo `/bin/cp` se reemplazan por `coreutils`: con usrmerge, dnf no
   puede resolver `/bin/cp`.
-- `tlania-admin-passwords` aplica el modo `0644` a la base de SASL en la ruta que usa EL10,
-  `/etc/sasl2/sasldb2`. Antes buscaba `/etc/sasldb2`, que en EL10 no existe: el `chmod`
-  fallaba con un aviso de PHP en cada ejecución y la base quedaba en `0600`.
+- `tlania-admin-passwords` toma la ruta y el grupo de la base SASL de la capa de plataforma
+  (`/etc/sasldb2`, grupo `sasl` en Debian); las rutas de EL quedan como respaldo para datos
+  restaurados de un sistema anterior.
+- `generate_self_signed.sh` crea una sola vez el par TLS en las rutas de la capa de plataforma
+  (`/etc/ssl/tlania/tlania.{crt,key}`), clave `0640 root:ssl-cert`, con extendedKeyUsage
+  serverAuth,clientAuth por línea de comandos; ya no edita `openssl.cnf`.
+- La contraseña de root de MariaDB se fija con `ALTER USER … IDENTIFIED VIA unix_socket OR
+  mysql_native_password`, que conserva el acceso de root por socket en Debian.
 - Al cambiar la contraseña de AMI, `tlania-admin-passwords` escribe `manager.conf`, recarga
   el manager de Asterisk y recién después regenera tlaniaPBX (`module_admin reload`,
   `retrieve_conf`). Antes regeneraba primero, con la contraseña nueva en la base y la vieja en
@@ -65,11 +70,11 @@ definir (`/var/lib/tlania-firstboot/pending`, lo crea el paquete), el paso del f
 arranque; tras 3 fallos, contados en `/var/lib/tlania-firstboot/installamp-attempts`, ya no se
 reintenta al arrancar: el motivo queda en el journal y `/installamp` queda para el administrador,
 que corrige la causa y borra el contador), fija las contraseñas y activa el firewall de Tlania
-(tabla nftables `inet tlania`) en lugar de firewalld, como *Seguridad → Firewall → Activate
-FireWall*, sin un momento sin filtrado: una tabla temporal `inet tlania_firstboot_guard` (solo
-tráfico establecido y loopback) filtra mientras firewalld se detiene y las reglas cargan; firewalld
-se desactiva solo cuando las reglas están verificadas. Si las reglas no cargan, firewalld vuelve a
-arrancar. Cada paso conserva su marcador hasta terminar bien, así un arranque posterior reintenta
+(tabla nftables `inet tlania`), como *Seguridad → Firewall → Activate FireWall*: una tabla
+temporal `inet tlania_firstboot_guard` (solo tráfico establecido y loopback) filtra mientras las
+reglas cargan; si `firewalld.service` está activo (no viene en Debian) se detiene y se desactiva
+antes. La tabla temporal se quita siempre, también si la carga falla (dejarla bloquearía SSH y la
+web en cada arranque); el paso se reintenta en el siguiente arranque. Cada paso conserva su marcador hasta terminar bien, así un arranque posterior reintenta
 solo el paso que falló (nunca los diálogos de contraseñas ya fijadas). Sin diálogos: un archivo de respuestas
 `/etc/tlania-firstboot.answers` (root, modo `0600`) con las líneas
 `TLANIA_MARIADB_PASSWORD=...` y `TLANIA_ADMIN_PASSWORD=...` se lee una sola vez y se borra
