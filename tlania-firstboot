@@ -14,12 +14,14 @@
 #     tlania-admin-passwords only, never in argv or in this script's output. A failed
 #     install_amp fails the step (no password set); after 3 failed install_amp runs
 #     (installamp-attempts) it is no longer run at boot and /installamp stays for the admin.
-#  2. On a first boot the Tlania firewall (nftables table inet tlania, tlania-security)
-#     replaces firewalld, as Security > Firewall > Activate FireWall does: a new system is never
-#     left without firewall nor with the PBX ports closed. fwconfig --load refuses to load the
-#     rules while firewalld runs, so a temporary guard table (established traffic and loopback
-#     only) filters from before firewalld stops until the rules are loaded and verified; only
-#     then is firewalld disabled. If loading fails, firewalld is started again.
+#  2. On a first boot the Tlania firewall (nftables table inet tlania, tlania-security) is
+#     activated, as Security > Firewall > Activate FireWall does. A temporary guard table
+#     (established traffic and loopback only) filters until the rules are loaded and verified.
+#     fwconfig --load refuses to load the rules while firewalld runs, so an active
+#     firewalld.service (not installed by Debian; EL heritage) is stopped and disabled first.
+#     The guard table is removed on success and on failure (left in place it would refuse
+#     every new connection, SSH included, on every boot); a failed load is retried on the
+#     next boot.
 # Each step keeps its own marker until it succeeds (pending -> firewall-pending -> none), so a
 # later boot retries only the step that failed.
 set -u
@@ -35,7 +37,6 @@ ADMIN_PASSWORDS=${TLANIA_ADMIN_PASSWORDS:-/usr/bin/tlania-admin-passwords}
 FWCONFIG=${TLANIA_FWCONFIG:-/usr/share/tlania/privileged/fwconfig}
 IPTABLES_DB=${TLANIA_IPTABLES_DB:-/var/www/db/iptables.db}
 AMPORTAL=${TLANIA_AMPORTAL:-/usr/sbin/amportal}
-FIREWALLD_WAIT=${TLANIA_FIREWALLD_WAIT:-60}   # seconds for a restarted firewalld to load its rules
 
 # to the console (tty1) and to the journal
 log() { echo "tlania-firstboot: $*"; logger -t tlania-firstboot -- "$*" >/dev/null 2>&1; return 0; }
@@ -93,12 +94,13 @@ set_passwords() {
 }
 
 start_fail2ban() {
-    # fail2ban.service is PartOf=firewalld.service: stopping firewalld stops it too
+    # with the EL fail2ban-firewalld packaging fail2ban.service is PartOf=firewalld.service:
+    # stopping firewalld stops it too
     systemctl -q is-enabled fail2ban.service 2>/dev/null && systemctl start fail2ban.service >/dev/null 2>&1
     return 0
 }
 
-# Temporary filter while firewalld hands over to the Tlania rules: only established traffic
+# Temporary filter while the Tlania rules load: only established traffic
 # and loopback; a separate table, so neither firewalld nor fwconfig touches it.
 guard_ruleset() {
     printf '%s\n' "add table $GUARD" "delete table $GUARD" "table $GUARD {" \
@@ -107,17 +109,11 @@ guard_ruleset() {
         "    chain forward { type filter hook forward priority filter - 10; policy drop; }" "}"
 }
 
-firewalld_running() {
-    local i
-    for i in $(seq $((FIREWALLD_WAIT * 2))); do
-        [ "$(firewall-cmd --state 2>/dev/null)" = running ] && return 0
-        sleep 0.5
-    done
-    return 1
+# An active firewalld.service is stopped and disabled; a missing or inactive one is left alone.
+stop_firewalld() {
+    systemctl -q is-active firewalld.service 2>/dev/null || return 0
+    systemctl stop firewalld.service >/dev/null 2>&1 && systemctl disable firewalld.service >/dev/null 2>&1
 }
-
-# the firewalld package is optional: without it there is nothing to stop or to fall back to
-firewalld_installed() { systemctl cat firewalld.service >/dev/null 2>&1; }
 
 activate_firewall() {
     if [ ! -x "$FWCONFIG" ]; then
@@ -125,15 +121,13 @@ activate_firewall() {
         return 0
     fi
     "$FWCONFIG" --isactive >/dev/null 2>&1 && return 0
-    log "activating the Tlania firewall in place of firewalld"
+    log "activating the Tlania firewall"
     if ! guard_ruleset | nft -f -; then
-        log "cannot install the temporary nftables guard: firewalld kept, retried on the next boot"
+        log "cannot install the temporary nftables guard: firewall unchanged, retried on the next boot"
         return 1
     fi
-    if sqlite3 "$IPTABLES_DB" "UPDATE tmp_execute SET first_time = 0" \
-        && { ! systemctl -q is-active firewalld.service || systemctl stop firewalld.service >/dev/null 2>&1; } \
+    if sqlite3 "$IPTABLES_DB" "UPDATE tmp_execute SET first_time = 0" && stop_firewalld \
         && "$FWCONFIG" --load && "$FWCONFIG" --isactive >/dev/null 2>&1; then
-        systemctl disable firewalld.service >/dev/null 2>&1
         sqlite3 "$IPTABLES_DB" "UPDATE tmp_execute SET exec_in_sys = 1"
         systemctl enable tlania-firewall.service >/dev/null 2>&1
         nft delete table $GUARD
@@ -141,22 +135,9 @@ activate_firewall() {
         return 0
     fi
     sqlite3 "$IPTABLES_DB" "UPDATE tmp_execute SET first_time = 1"
-    if ! firewalld_installed; then
-        # no firewalld to fall back to: keeping the guard would refuse every new connection
-        # (SSH, web, SIP) on every boot; the Tlania rules are retried on the next boot
-        nft delete table $GUARD
-        log "the Tlania firewall could not be activated and firewalld is not installed: no packet filter until the next boot (Security > Firewall)"
-        return 1
-    fi
-    log "the Tlania firewall could not be activated: firewalld started again (Security > Firewall)"
-    systemctl enable --now firewalld.service >/dev/null 2>&1
-    # "systemctl start" returns before firewalld has loaded its rules: keep the guard until
-    # firewall-cmd --state says running
-    if firewalld_running; then
-        nft delete table $GUARD
-    else
-        log "firewalld did not start: only established connections are accepted until the next boot"
-    fi
+    # never keep the guard: it would refuse every new connection (SSH, web, SIP) on every boot
+    nft delete table $GUARD
+    log "the Tlania firewall could not be activated: no packet filter until the next boot (Security > Firewall)"
     start_fail2ban
     return 1
 }

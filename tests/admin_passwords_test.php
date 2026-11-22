@@ -8,6 +8,9 @@
  *    archivo temporal en el mismo directorio + rename(), modo y propietario conservados.
  *
  * Ejecutar: php tests/admin_passwords_test.php
+ * Platform layer (T14.1): the script loads /usr/share/tlania/libs/TlaniaPlatform.class.php;
+ * here that path is replaced by the sibling checkout ../tlania-config_helpers (or
+ * TLANIA_CONFIG_HELPERS) and values are injected with $GLOBALS['TLANIA_PLATFORM'].
  * Opcional: ADMIN_PASSWORDS=/path/to/tlania-admin-passwords para probar otra
  * copia (una copia antigua sin la protección TLANIA_HELPER_NO_MAIN se carga
  * función por función para que sus fallos aparezcan como líneas FAIL).
@@ -83,9 +86,19 @@ function leftover_temp_files($sDir)
 }
 
 // ---------------------------------------------------------------- load
+$CFG = getenv('TLANIA_CONFIG_HELPERS') ?: dirname($REPO).'/tlania-config_helpers';
+$LAYER_CLASS = "$CFG/platform/TlaniaPlatform.class.php";
+$LAYER_DEBIAN = "$CFG/platform/platform.d/debian13.conf";
+$LAYER_EL10 = "$CFG/tests/fixtures/platform.d/test-el10.conf";
+if (!is_file($LAYER_CLASS) || !is_file($LAYER_DEBIAN) || !is_file($LAYER_EL10)) {
+    print "FAIL: the platform layer is not at $CFG (clone tlania-config_helpers next to this repository or set TLANIA_CONFIG_HELPERS)\n";
+    exit(1);
+}
 $src = file_get_contents($SCRIPT);
 if ($src === FALSE) { fwrite(STDERR, "cannot read $SCRIPT\n"); exit(1); }
 $src = preg_replace('/^#![^\n]*\n/', '', $src);
+// Sandbox: the root-owned class path of an installed system -> the sibling checkout
+$src = str_replace('/usr/share/tlania/libs/TlaniaPlatform.class.php', $LAYER_CLASS, $src);
 if (strpos($src, 'TLANIA_HELPER_NO_MAIN') !== FALSE) {
     eval('?>'.$src);
 } else {
@@ -345,11 +358,14 @@ check(function_exists('apply_mysql_root_password'), 'apply_mysql_root_password()
 if (function_exists('apply_mysql_root_password')) {
     $db = new FakeRootDb(TRUE);
     check(apply_mysql_root_password($db, 'New.Root_pw1') === TRUE, 'root password statements succeed');
-    $grants = array_values(array_filter($db->execs, function ($q) { return stripos($q, 'GRANT') === 0; }));
-    check($grants === array("GRANT USAGE ON *.* TO root@localhost IDENTIFIED BY 'New.Root_pw1'"),
-        'only root@localhost gets the new password (previous behaviour kept)');
-    check(count(array_filter($db->execs, function ($q) { return preg_match('/TO\s+root\s+IDENTIFIED/i', $q); })) == 0,
-        'no GRANT without host (it would create root@\'%\')');
+    $grants = array_values(array_filter($db->execs, function ($q) { return preg_match('/^(GRANT|ALTER USER)/i', $q); }));
+    // S-DB H1: GRANT ... IDENTIFIED BY drops unix_socket from root@localhost on trixie
+    // (debian-start, logrotate and the NULL-password bootstrap connect through the socket)
+    check($grants === array("ALTER USER root@localhost IDENTIFIED VIA unix_socket OR mysql_native_password"
+        ." USING PASSWORD('New.Root_pw1')"),
+        'only root@localhost gets the new password, keeping unix_socket authentication (ALTER USER ... VIA unix_socket OR ...)');
+    check(count(array_filter($db->execs, function ($q) { return preg_match('/^GRANT/i', $q); })) == 0,
+        'no GRANT on root (GRANT ... IDENTIFIED BY removes unix_socket; a GRANT without host creates root@\'%\')');
     $drop = array_keys(array_filter($db->execs, function ($q) { return $q === "DROP USER 'root'@'%'"; }));
     $check = array_keys(array_filter($db->execs, function ($q) { return stripos($q, 'SELECT') === 0; }));
     check(count($drop) == 1, "implicit root@'%' (same hash as root@localhost) is dropped");
@@ -361,7 +377,109 @@ if (function_exists('apply_mysql_root_password')) {
     apply_mysql_root_password($db, 'New.Root_pw1');
     check(!in_array("DROP USER 'root'@'%'", $db->execs, TRUE),
         "a root@'%' with its own password (created by the admin) is kept");
+    $db = new FakeRootDb(FALSE);
+    apply_mysql_root_password($db, "it's.pw");
+    check(in_array("ALTER USER root@localhost IDENTIFIED VIA unix_socket OR mysql_native_password USING PASSWORD('it''s.pw')",
+        $db->execs, TRUE), 'the password goes through PDO::quote()');
 }
+
+// ------------------------------- T14.7: Asterisk module directory from the platform layer
+// Before: php_uname('m') forced /usr/lib64/asterisk/modules on x86_64 into ASTMODDIR and both
+// asterisk.conf files; Debian has no such directory (D27, S-AST: /usr/lib/asterisk/modules).
+check(function_exists('asterisk_module_dir'), 'asterisk_module_dir() exists');
+if (function_exists('asterisk_module_dir')) {
+    $GLOBALS['TLANIA_PLATFORM_FILE'] = $LAYER_DEBIAN;
+    check(asterisk_module_dir() === '/usr/lib/asterisk/modules',
+        'x86_64 writes dir.asterisk_modules (Debian data file: /usr/lib/asterisk/modules), not lib64');
+    $GLOBALS['TLANIA_PLATFORM'] = array('dir.asterisk_modules' => '/opt/test/modules');
+    check(asterisk_module_dir() === '/opt/test/modules', 'the injected platform value wins');
+    $GLOBALS['TLANIA_PLATFORM_FILE'] = $LAYER_EL10; $GLOBALS['TLANIA_PLATFORM'] = array();
+    check(asterisk_module_dir() === '/usr/lib64/asterisk/modules', 'EL10 data: same value as before on x86_64');
+    $GLOBALS['TLANIA_PLATFORM'] = array('dir.asterisk_modules' => '');
+    $err = fopen('php://memory', 'w+');
+    check(asterisk_module_dir($err) === NULL, 'an empty layer value gives no directory (nothing written)');
+    rewind($err);
+    check(strpos(stream_get_contents($err), 'dir.asterisk_modules') !== FALSE, 'the missing key is named on stderr');
+    unset($GLOBALS['TLANIA_PLATFORM'], $GLOBALS['TLANIA_PLATFORM_FILE']);
+}
+$fn = substr($src, strpos($src, 'function check_etc_tlania('), 4000);
+$fn = substr($fn, 0, strpos($fn, "\n}\n"));   // up to the closing brace of the function
+check(strpos($fn, 'php_uname') === FALSE && strpos($fn, 'lib64') === FALSE && strpos($fn, 'asterisk_module_dir()') !== FALSE,
+    'check_etc_tlania() takes $LIBDIR from asterisk_module_dir(), no php_uname() switch');
+
+// ------------------------------- T14.5: sasldb path and group from the platform layer
+check(function_exists('sasldb_candidates') && function_exists('sasldb_set_group'), 'sasldb_candidates() and sasldb_set_group() exist');
+if (function_exists('sasldb_candidates') && function_exists('sasldb_set_group')) {
+    $GLOBALS['TLANIA_PLATFORM_FILE'] = $LAYER_DEBIAN;
+    check(sasldb_candidates() === array('/etc/sasldb2', '/etc/sasl2/sasldb2'),
+        'sasldb: file.sasldb first (Debian /etc/sasldb2), then the old EL location');
+    $GLOBALS['TLANIA_PLATFORM_FILE'] = $LAYER_EL10;
+    check(sasldb_candidates() === array('/etc/sasl2/sasldb2', '/etc/sasldb2'),
+        'sasldb with EL10 data: same candidates and order as before');
+    $f = "$scratch/sasldb2"; file_put_contents($f, 'x'); chmod($f, 0666);
+    // chgrp to a group of this process (no root needed); the group needs a name
+    $mygroup = posix_getgrgid(posix_getegid());
+    if ($mygroup === FALSE) {
+        print "SKIP: sasldb group change: the effective gid ".posix_getegid()." has no group name here\n";
+    } else {
+        $GLOBALS['TLANIA_PLATFORM'] = array('file.sasldb' => $f, 'group.sasldb' => $mygroup['name']);
+        sasldb_set_group(array($f, "$scratch/missing-sasldb2"));
+        clearstatcache();
+        check(filegroup($f) === posix_getegid() && (fileperms($f) & 0777) === 0640,
+            'sasldb gets group.sasldb and mode 0640; a missing candidate is skipped');
+    }
+    $GLOBALS['TLANIA_PLATFORM'] = array('group.sasldb' => 'root');
+    $l = "$scratch/sasldb-link"; symlink($f, $l); chmod($f, 0600);
+    sasldb_set_group(array($l)); clearstatcache();
+    check((fileperms($f) & 0777) === 0600, 'a symbolic link is not followed (previous behaviour kept)');
+    $GLOBALS['TLANIA_PLATFORM'] = array('group.sasldb' => 'no-such-group-tlania');
+    chmod($f, 0600); sasldb_set_group(array($f)); clearstatcache();
+    check((fileperms($f) & 0777) === 0600, 'a missing group changes nothing (previous behaviour kept)');
+    $GLOBALS['TLANIA_PLATFORM_FILE'] = $LAYER_DEBIAN;
+    $GLOBALS['TLANIA_PLATFORM'] = array();
+    check(sasldb_group() === 'sasl', 'Debian: sasldb group is sasl (S-MAIL: /etc/sasldb2 root:sasl)');
+    $GLOBALS['TLANIA_PLATFORM_FILE'] = $LAYER_EL10;
+    check(sasldb_group() === 'mail', 'EL10 data: sasldb group mail as before');
+    unset($GLOBALS['TLANIA_PLATFORM'], $GLOBALS['TLANIA_PLATFORM_FILE']);
+}
+$fn = substr($src, strpos($src, 'function set_cyrus_password('), 2000);
+$fn = substr($fn, 0, strpos($fn, "\n}\n"));
+check(strpos($fn, 'sasldb_set_group(sasldb_candidates())') !== FALSE, 'set_cyrus_password() fixes the sasldb candidates of the layer');
+
+// ------------------------------- T14.4: asterisk.pem from the SSL vhost of the platform layer
+$rf = function_exists('writeAsteriskPEMfile') ? new ReflectionFunction('writeAsteriskPEMfile') : NULL;
+check($rf && $rf->getNumberOfParameters() >= 2, 'writeAsteriskPEMfile($vhost, $keysDir) can be pointed at a fake root');
+if ($rf && $rf->getNumberOfParameters() >= 2) {
+    $tls = "$scratch/tls"; mkdir($tls, 0700);
+    file_put_contents("$tls/c.crt", "CERT\n"); file_put_contents("$tls/k.key", "KEY\n"); file_put_contents("$tls/ch.crt", "CHAIN\n");
+    // Debian layout: directives indented inside <VirtualHost *:443>, a commented chain line
+    file_put_contents("$tls/default-ssl.conf", "<VirtualHost *:443>\n\tSSLEngine on\n"
+        ."\tSSLCertificateFile      $tls/c.crt\n\tSSLCertificateKeyFile   $tls/k.key\n"
+        ."\t#SSLCertificateChainFile $tls/ch.crt\n</VirtualHost>\n");
+    $GLOBALS['TLANIA_PLATFORM'] = array('file.apache_ssl_vhost' => "$tls/default-ssl.conf");
+    writeAsteriskPEMfile(NULL, "$scratch/keys");
+    check(@file_get_contents("$scratch/keys/asterisk.pem") === "CERT\nKEY\n",
+        'asterisk.pem from file.apache_ssl_vhost: certificate then key, commented lines ignored');
+    check((fileperms("$scratch/keys") & 0777) === 0751, 'keys directory created with mode 0751 (previous behaviour kept)');
+    // EL layout (ssl.conf of mod_ssl, directives at column 0): previous behaviour kept
+    file_put_contents("$tls/ssl.conf", "<VirtualHost _default_:443>\nSSLCertificateFile $tls/c.crt\n"
+        ."SSLCertificateKeyFile $tls/k.key\nSSLCertificateChainFile $tls/ch.crt\n</VirtualHost>\n");
+    writeAsteriskPEMfile("$tls/ssl.conf", "$scratch/keys");
+    check(@file_get_contents("$scratch/keys/asterisk.pem") === "CERT\nKEY\nCHAIN\n",
+        'EL ssl.conf: every SSLCert* file in order, the file rewritten (not appended)');
+    // run in a child process: the message goes to the real STDERR
+    $errFile = "$scratch/pem.stderr";
+    file_put_contents("$scratch/ap-copy.php", $src);
+    $p = proc_open(array(PHP_BINARY, '-r', 'define("TLANIA_HELPER_NO_MAIN", TRUE); eval("?>".file_get_contents($argv[1]));'
+        .' writeAsteriskPEMfile($argv[2], $argv[3]);', "$scratch/ap-copy.php", "$tls/missing.conf", "$scratch/keys"),
+        array(1 => array('file', '/dev/null', 'w'), 2 => array('file', $errFile, 'w')), $pipes);
+    proc_close($p);
+    check(@file_get_contents("$scratch/keys/asterisk.pem") === '', 'no vhost file: asterisk.pem truncated (previous behaviour kept)');
+    check(strpos((string)@file_get_contents($errFile), "$tls/missing.conf") !== FALSE,
+        'no vhost file: the unreadable vhost is reported on stderr (as grep did before)');
+    unset($GLOBALS['TLANIA_PLATFORM']);
+}
+check(strpos($src, '/etc/httpd/conf.d/ssl.conf') === FALSE, 'no /etc/httpd/conf.d/ssl.conf left in the script');
 check(function_exists('drop_implicit_remote_root'), 'drop_implicit_remote_root() exists');
 // MariaDB < 10.4 keeps mysql_native_password hashes in Password (authentication_string is
 // empty): compare the effective hash and never match two empty hashes; plain DROP USER

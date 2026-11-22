@@ -39,6 +39,20 @@ check "kernel messages re-enabled even when the dialogs fail (trap)" 'grep -q "t
 check "starts mariadb and asterisk for install_amp (Wants)" 'grep -qx "Wants=mariadb.service asterisk.service" <<< "$unit"'
 check "amportal-reload runs amportal a r" 'grep -qx "ExecStart=/usr/sbin/amportal a r" "$reloadf"'
 
+# T14.3b: the unit names stay mariadb.service / asterisk.service on Debian 13; pinned against
+# the platform layer of the sibling checkout ../tlania-config_helpers
+cfg=${TLANIA_CONFIG_HELPERS:-$root/../tlania-config_helpers}
+if [ -f "$cfg/platform/platform.sh" ] && [ -f "$cfg/platform/platform.d/debian13.conf" ]; then
+    # shellcheck source=/dev/null
+    . "$cfg/platform/platform.sh"
+    lm=$(TLANIA_PLATFORM_FILE=$cfg/platform/platform.d/debian13.conf platform_unit mariadb)
+    la=$(TLANIA_PLATFORM_FILE=$cfg/platform/platform.d/debian13.conf platform_unit asterisk)
+    check "Wants/After name the platform units ($lm, $la)" \
+        'grep -qx "Wants=$lm $la" <<< "$unit" && grep -qx "After=$lm" <<< "$unit" && grep -qx "After=$la" <<< "$unit"'
+else
+    echo "FAIL: the platform layer is not at $cfg/platform (clone tlania-config_helpers next to this repository)"; fail=1
+fi
+
 # systemd-analyze verify: ExecStart must exist, so point it at stand-ins when not installed
 if command -v systemd-analyze >/dev/null 2>&1; then
     t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
