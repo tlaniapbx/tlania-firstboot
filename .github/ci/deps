@@ -1,0 +1,3 @@
+# packages the tests need (the package itself brings php, sqlite3, openssl, MariaDB)
+shellcheck      # tests/deb_package_test.sh (maintainer scripts)
+systemd         # systemd-analyze verify in tests/firstboot_unit_test.sh

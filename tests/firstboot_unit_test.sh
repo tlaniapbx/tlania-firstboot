@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016  # check() evaluates its condition text later, in eval
 # tlania-firstboot.service and amportal-reload.service are shipped files (before, %post
 # wrote them with heredocs and they belonged to no package; a SysV script and a chkconfig
 # fallback existed too).
@@ -8,27 +9,24 @@
 # or install_amp deferred by the tlaniaPBX package (/installamp), or the firewall step left
 # over (firewall-pending); ExecCondition (tlania-firstboot --needed) skips it once install_amp
 # was abandoned after 3 failures, so the unit does not run on every boot forever.
+# Debian package (T15.4b, R8, R9): both units ship in the .deb under /usr/lib/systemd/system,
+# are enabled by dh_installsystemd on install and never started by the package (first boot
+# starts them); the step lives in /usr/libexec/tlania-firstboot/ with generate_self_signed.sh;
+# the state markers are created at run time, never shipped.
+# Packages: $TLANIA_DEB_DIR (exported by .github/ci/deb13.sh). Fails, never skips, when unset.
 root=${1:-$(cd "$(dirname "$0")/.." && pwd)}
-spec=$root/tlania-firstboot.spec
 unitf=$root/tlania-firstboot.service
 reloadf=$root/amportal-reload.service
 fail=0
 check() { if eval "$2"; then echo "PASS: $1"; else echo "FAIL: $1"; fail=1; fi; }
+# shellcheck disable=SC2034  # used in the check conditions (eval)
 unit=$(cat "$unitf" 2>/dev/null)
-body=$(sed '/^%changelog/,$d' "$spec")
-files=$(sed -n '/^%files$/,/^%changelog$/p' "$spec")
 
-check "unit file shipped" '[ -n "$unit" ] && [ -f "$reloadf" ]'
-check "no unit heredoc in the spec" '! grep -qE "<<.[A-Z]*FIRSTBOOT|<<.AMPORTALRELOAD|cat > /usr/lib/systemd" <<< "$body"'
-check "no SysV script, chkconfig or init.d in the spec" '! grep -v "^[[:space:]]*#" <<< "$body" | grep -qE "chkconfig|init\.d|/var/lock/subsys"'
-check "units in %files" 'grep -q "^%attr(0644, root, root) %{_prefix}/lib/systemd/system/tlania-firstboot.service$" <<< "$files" && grep -q "^%attr(0644, root, root) %{_prefix}/lib/systemd/system/amportal-reload.service$" <<< "$files"'
-check "first boot script in %files (0755)" 'grep -q "^%attr(0755, root, root) %{_libexecdir}/tlania-firstboot$" <<< "$files"'
-check "pending marker owned (%ghost)" 'grep -q "^%ghost /var/lib/tlania-firstboot/pending$" <<< "$files"'
-check "firewall-pending and installamp-attempts owned (%ghost)" 'grep -q "^%ghost /var/lib/tlania-firstboot/firewall-pending$" <<< "$files" && grep -q "^%ghost /var/lib/tlania-firstboot/installamp-attempts$" <<< "$files"'
+check "unit files in the repository" '[ -n "$unit" ] && [ -f "$reloadf" ]'
 check "runs also for the firewall step alone" 'grep -qx "ConditionPathExists=|/var/lib/tlania-firstboot/firewall-pending" <<< "$unit"'
-check "skipped when nothing is due (ExecCondition --needed)" 'grep -qx "ExecCondition=/usr/libexec/tlania-firstboot --needed" <<< "$unit"'
+check "skipped when nothing is due (ExecCondition --needed)" 'grep -qx "ExecCondition=/usr/libexec/tlania-firstboot/tlania-firstboot --needed" <<< "$unit"'
 check "oneshot" 'grep -qx "Type=oneshot" <<< "$unit"'
-check "runs the packaged script" 'grep -qx "ExecStart=/usr/libexec/tlania-firstboot" <<< "$unit"'
+check "runs the packaged script" 'grep -qx "ExecStart=/usr/libexec/tlania-firstboot/tlania-firstboot" <<< "$unit"'
 check "runs while passwords are pending or install_amp is deferred" 'grep -qx "ConditionPathExists=|/var/lib/tlania-firstboot/pending" <<< "$unit" && grep -qx "ConditionPathExists=|/installamp" <<< "$unit"'
 check "no chvt (no VT switch that spawns a getty on it)" '! grep -v "^#" <<< "$unit" | grep -q chvt && ! grep -v "^#" "$root/tlania-firstboot" | grep -q chvt'
 check "console on tty1" 'grep -qx "StandardInput=tty" <<< "$unit" && grep -qx "TTYPath=/dev/tty1" <<< "$unit"'
@@ -53,13 +51,52 @@ else
     echo "FAIL: the platform layer is not at $cfg/platform (clone tlania-config_helpers next to this repository)"; fail=1
 fi
 
+
+# --- the built package (dpkg-deb, no spec parsing) ---
+P=tlania-firstboot
+if [ -z "${TLANIA_DEB_DIR:-}" ]; then
+    echo "FAIL: TLANIA_DEB_DIR names the directory of the built packages"; exit 1
+fi
+ver=$(dpkg-parsechangelog -l "$root/debian/changelog" -S Version 2>/dev/null)
+deb=$TLANIA_DEB_DIR/${P}_${ver}_all.deb
+if [ -z "$ver" ] || [ ! -f "$deb" ]; then
+    echo "FAIL: built package ${P}_${ver:-?}_all.deb in $TLANIA_DEB_DIR"; exit 1
+fi
+d=$(mktemp -d); trap 'rm -rf "$d" "${t:-}"' EXIT
+dpkg-deb -c "$deb" | awk '{ print $1, $2, $6 }' | sed 's| \./| /|; s|/$||' > "$d/list"
+dpkg-deb -e "$deb" "$d/ctl"
+dpkg-deb -x "$deb" "$d/root"
+entry() { awk -v p="$1" '$3 == p { print $1 }' "$d/list"; }
+lx=/usr/libexec/tlania-firstboot
+for u in tlania-firstboot.service amportal-reload.service; do
+    check "$u shipped in /usr/lib/systemd/system, 0644" '[ "$(entry /usr/lib/systemd/system/$u)" = "-rw-r--r--" ]'
+done
+check "shipped tlania-firstboot.service is the repository unit" 'cmp -s "$d/root/usr/lib/systemd/system/tlania-firstboot.service" "$unitf"'
+check "shipped amportal-reload.service is the repository unit" 'cmp -s "$d/root/usr/lib/systemd/system/amportal-reload.service" "$reloadf"'
+check "first boot step at $lx/tlania-firstboot (0755)" '[ "$(entry $lx/tlania-firstboot)" = "-rwxr-xr-x" ]'
+check "R9: generate_self_signed.sh at $lx/ (0755), nothing under /usr/local" \
+    '[ "$(entry $lx/generate_self_signed.sh)" = "-rwxr-xr-x" ] && ! grep -q " /usr/local" "$d/list"'
+check "ExecCondition/ExecStart name a file the package ships" \
+    'x=$(sed -n "s|^ExecStart=||p" "$d/root/usr/lib/systemd/system/tlania-firstboot.service"); [ -x "$d/root$x" ]'
+check "state markers are not shipped (pending, firewall-pending, installamp-attempts)" \
+    '! grep -qE " /var/lib/tlania-firstboot/(pending|firewall-pending|installamp-attempts)$" "$d/list"'
+check "state directory /var/lib/tlania-firstboot shipped, made 0700 by a statoverride in postinst (R7)" \
+    '[ -n "$(entry /var/lib/tlania-firstboot)" ] && grep -q "dpkg-statoverride --update --add root root 0700 \"\$state\"" "$d/ctl/postinst"'
+# dh_installsystemd: enabled on install (deb-systemd-helper), never started or restarted
+for u in tlania-firstboot.service amportal-reload.service; do
+    check "postinst enables $u (dh_installsystemd)" 'grep -q "deb-systemd-helper enable .$u." "$d/ctl/postinst"'
+done
+check "postinst never starts or restarts a unit (--no-start)" '! grep -q "deb-systemd-invoke" "$d/ctl/postinst"'
+check "postrm purges the enable state of both units (dh_installsystemd)" \
+    'grep -q "deb-systemd-helper purge .amportal-reload.service. .tlania-firstboot.service." "$d/ctl/postrm"'
+
 # systemd-analyze verify: ExecStart must exist, so point it at stand-ins when not installed
 if command -v systemd-analyze >/dev/null 2>&1; then
-    t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+    t=$(mktemp -d)
     printf '#!/bin/sh\n' > "$t/stub"; chmod +x "$t/stub"
     for u in "$unitf" "$reloadf"; do
-        sed -e "s|^ExecStart=/usr/libexec/tlania-firstboot|ExecStart=$t/stub|" \
-            -e "s|^ExecCondition=/usr/libexec/tlania-firstboot|ExecCondition=$t/stub|" \
+        sed -e "s|^ExecStart=/usr/libexec/tlania-firstboot/tlania-firstboot|ExecStart=$t/stub|" \
+            -e "s|^ExecCondition=/usr/libexec/tlania-firstboot/tlania-firstboot|ExecCondition=$t/stub|" \
             -e "s|^ExecStart=/usr/sbin/amportal|ExecStart=$t/stub|" "$u" > "$t/$(basename "$u")"
     done
     out=$(cd "$t" && systemd-analyze verify "$t/tlania-firstboot.service" "$t/amportal-reload.service" 2>&1)

@@ -20,17 +20,43 @@ Modernización (este fork)
 ----
 
 Este fork ([tlaniapbx/firstboot](https://github.com/tlaniapbx/firstboot)) es parte del port
-de Tlania a AlmaLinux 10, PHP 8.5 y MariaDB 11.8 (ver
+de Tlania a Debian 13 (antes AlmaLinux 10), PHP 8.4 y MariaDB 11.8 (ver
 [tlaniapbx/framework](https://github.com/tlaniapbx/framework)). La rama `main` contiene el
 trabajo; `master` es una copia sin cambios del original.
 
-**Cambios respecto del original:** el spec RPM se instala en EL10.
+**Paquete Debian (rama `debian13`):** el paquete es `tlania-firstboot` (`debian/`, formato
+`3.0 (native)`); el spec RPM y la CI de EL10 ya no están en esta rama.
 
-- Las versiones 11.x de MariaDB (por ejemplo `mariadb11.8` en EL10) no proveen los nombres
-  `mariadb` ni `mariadb-server`, así que el spec pide `/usr/bin/mysql` y
-  `(mariadb-server or mariadb-server-any)`.
-- Las dependencias de archivo `/bin/cp` se reemplazan por `coreutils`: con usrmerge, dnf no
-  puede resolver `/bin/cp`.
+```bash
+# construir (en debian:13, desde la raíz del repositorio)
+apt-get build-dep ./
+dpkg-buildpackage -us -uc -b
+# instalar (necesita tlania-config-helpers, de tlania-config_helpers)
+apt-get install ../tlania-config-helpers_*_all.deb ../tlania-firstboot_*_all.deb
+```
+
+- Las unidades `tlania-firstboot.service` y `amportal-reload.service` quedan habilitadas al
+  instalar y el paquete nunca las inicia: corren en el siguiente arranque mientras haya un paso
+  pendiente.
+- El paso de primer arranque y `generate_self_signed.sh` están en `/usr/libexec/tlania-firstboot/`
+  (nada bajo `/usr/local`).
+- `postinst` (instalación y actualización): crea `/etc/tlania.conf` vacío en `0600` si falta
+  (nunca lo reescribe; agrega la línea `cyrususerpwd=tlania` solo si falta, como el RPM); crea
+  `/var/lib/tlania-firstboot/pending` mientras `/etc/tlania.conf` no tenga `mysqlrootpwd=` (un
+  sistema ya configurado no vuelve a pasar por el primer arranque); los permisos de
+  `asteriskuser` (`compat-dbscripts/02-asteriskuser-password.sql`) se encolan en
+  `/var/spool/tlania-mysqldbscripts` solo mientras el primer arranque está pendiente, porque
+  solo él aplica esa cola; en un sistema ya configurado se aplican por el socket de root de
+  MariaDB si está en marcha, o se informa el comando. Al final borra la cuenta `root@'%'`
+  heredada (`tlania-admin-passwords --drop-implicit-remote-root`); si falla, lo informa y la
+  instalación sigue.
+- `purge` borra `/var/lib/tlania-firstboot`, los permisos encolados y la cola si queda vacía;
+  `/etc/tlania.conf` nunca se borra (guarda credenciales que leen otros paquetes).
+- Al crear el par TLS, `generate_self_signed.sh` habilita el sitio HTTPS de Tlania
+  (`tlania-ssl`, de tlania-framework) y reinicia Apache.
+- Pruebas del paquete: `tests/deb_package_test.sh` y `tests/firstboot_unit_test.sh` (leen el
+  `.deb` de `$TLANIA_DEB_DIR`) y `tests/deb_lifecycle_test.sh` (como root: instalación,
+  actualización, remove y purge). La CI es `.github/workflows/deb13.yml`.
 - `tlania-admin-passwords` toma la ruta y el grupo de la base SASL de la capa de plataforma
   (`/etc/sasldb2`, grupo `sasl` en Debian); las rutas de EL quedan como respaldo para datos
   restaurados de un sistema anterior.
@@ -63,7 +89,7 @@ trabajo; `master` es una copia sin cambios del original.
 - Prueba: `php tests/admin_passwords_test.php`.
 
 **Primer arranque:** `tlania-firstboot.service` (unidad empaquetada, sin script SysV) corre
-`/usr/libexec/tlania-firstboot` en `tty1` solo mientras haya trabajo pendiente: contraseñas sin
+`/usr/libexec/tlania-firstboot/tlania-firstboot` en `tty1` solo mientras haya trabajo pendiente: contraseñas sin
 definir (`/var/lib/tlania-firstboot/pending`, lo crea el paquete), el paso del firewall pendiente
 (`firewall-pending`) o `install_amp` diferido por tlaniaPBX (`/installamp`). En ese paso ejecuta
 `install_amp` si quedó pendiente (si falla, no fija contraseñas y se reintenta en el siguiente

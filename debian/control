@@ -1,0 +1,41 @@
+Source: tlania-firstboot
+Section: admin
+Priority: optional
+Maintainer: Evert Daniel Romero Garrido <taniapbx@gmail.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/tlaniapbx/tlania-firstboot
+Vcs-Browser: https://github.com/tlaniapbx/tlania-firstboot
+Vcs-Git: https://github.com/tlaniapbx/tlania-firstboot.git -b debian13
+
+Package: tlania-firstboot
+Architecture: all
+Depends: ${misc:Depends},
+         cracklib-runtime,
+         dialog,
+         kbd,
+         mariadb-client,
+         mariadb-server,
+         openssl,
+         php-cli,
+         php-pear,
+         php8.4-cli,
+         php8.4-mysql,
+         php8.4-sqlite3,
+         sasl2-bin,
+         sqlite3,
+         ssl-cert,
+         tlania-config-helpers (>= 5.0.0.10)
+Description: first boot setup of the Tlania PBX distribution
+ Steps that cannot be prepared when the system is installed from the
+ image and run on its first boot instead: the MariaDB root and web
+ administrator passwords (dialogs on tty1, or an answers file), the
+ deferred TlaniaPBX install_amp, the self-signed TLS certificate of the
+ web server and the activation of the Tlania firewall.
+ .
+ The tlania-firstboot and amportal-reload units are enabled when the
+ package is installed and only run while a step is pending
+ (/var/lib/tlania-firstboot/pending, created while /etc/tlania.conf has
+ no MariaDB root password). The package also ships
+ tlania-admin-passwords, which changes those passwords later.

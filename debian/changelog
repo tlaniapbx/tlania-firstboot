@@ -1,0 +1,38 @@
+tlania-firstboot (5.0.0.10) trixie; urgency=medium
+
+  * First Debian package (Phase 15, T15.4b). Version 5.0.0.10 continues the
+    RPM numbering (last RPM: 5.0.0-9, decision D24); the Obsoletes/Provides
+    of the old names are dropped (R3).
+  * tlania-firstboot.service and amportal-reload.service are enabled by
+    dh_installsystemd on install and never started by the package
+    (--no-start): they run on the next boot while a step is pending.
+  * The first boot step moves to /usr/libexec/tlania-firstboot/tlania-firstboot
+    and generate_self_signed.sh from /usr/local/sbin to
+    /usr/libexec/tlania-firstboot/ (R9); the unit and tlania-admin-passwords
+    call the new paths.
+  * generate_self_signed.sh enables Tlania's HTTPS site (the
+    file.apache_ssl_vhost of the platform layer, tlania-ssl) right after it
+    creates the TLS pair, before the web server restart (L22).
+  * postinst configure, on install and upgrade: /etc/tlania.conf created
+    empty with mode 0600 when missing (never rewritten; the default
+    cyrususerpwd line is appended only when missing, as the RPM did);
+    /var/lib/tlania-firstboot/pending set while /etc/tlania.conf has no
+    mysqlrootpwd.
+  * Compat grants of asteriskuser, while MariaDB's data directory (read from
+    mariadbd) has no asteriskcdrdb: queued in /var/spool/tlania-mysqldbscripts
+    only while the first boot is pending, since only the first boot applies
+    the spool (F5); on a configured system applied through the root
+    unix_socket when MariaDB answers, otherwise reported. The spool is used
+    only when it is a root-owned directory nobody else can write, and a
+    symlink at the queued file is replaced, never followed (L34).
+  * Depends on php-pear: tlania-admin-passwords loads Console/Getopt.php.
+  * The RPM %posttrans (tlania-admin-passwords --drop-implicit-remote-root)
+    runs at the end of postinst configure when the MariaDB socket of the
+    platform layer exists; a failure is logged and never fails the package.
+  * The state markers pending, firewall-pending and installamp-attempts are
+    no longer package files (created at run time); purge removes
+    /var/lib/tlania-firstboot, the queued compat SQL and the spool directory
+    when it is empty. /etc/tlania.conf is never removed (other packages read
+    the credentials it holds).
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Sun, 22 Nov 2026 07:40:00 +0000

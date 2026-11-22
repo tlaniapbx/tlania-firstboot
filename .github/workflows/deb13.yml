@@ -1,54 +1,52 @@
-# Builds the RPM on AlmaLinux 10 and runs the repository tests (.github/ci/el10.sh).
-# Same file in every Tlania component repository.
+# Builds the .deb packages on Debian 13 and runs the repository tests (.github/ci/deb13.sh).
+# Same file in every Tlania component repository (the deb13 counterpart of el10.yml).
 #
-# Tests that read a sibling repository (../tlania-framework, ../tlania-email_admin) get it
-# through a read-only deploy key stored in the secrets TLANIA_FRAMEWORK_DEPLOY_KEY and
-# TLANIA_EMAIL_ADMIN_DEPLOY_KEY (only needed while the repositories are private). The
+# Tests that read a sibling repository (../tlania-framework, ../tlania-email_admin,
+# ../tlania-config_helpers) get it through a read-only deploy key stored in the secrets
+# TLANIA_FRAMEWORK_DEPLOY_KEY, TLANIA_EMAIL_ADMIN_DEPLOY_KEY and
+# TLANIA_CONFIG_HELPERS_DEPLOY_KEY (only needed while the repositories are private). The
 # sibling is checked out next to this one, as in the workspace, from the same branch name
 # as this run when it exists there, otherwise from main.
-name: EL10 build and tests
+name: Deb13 build and tests
 
 on:
   push:
-    branches: [main, tlania]
+    branches: [main, debian13]
     paths-ignore: ['**.md', 'docs/**']
   pull_request:
-    branches: [main, tlania]
+    branches: [main, debian13]
   workflow_dispatch:
-    inputs:
-      php:
-        description: 'PHP: appstream-8.4 (php8.4-* packages, ISO default), remi-8.5, remi-8.4 or appstream (PHP 8.3)'
-        default: appstream-8.4
 
 # the jobs only read the repository (the sibling clones use their own deploy keys)
 permissions:
   contents: read
 
 concurrency:
-  group: el10-${{ github.ref }}
+  group: deb13-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  el10:
+  deb13:
     runs-on: ubuntu-latest
     container:
-      image: almalinux:10
+      image: debian:13
       # some tests isolate root-only checks with unshare (user and mount namespaces),
       # which the default seccomp profile of the container refuses
       options: --privileged
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        php: ${{ inputs.php && fromJSON(format('["{0}"]', inputs.php)) || fromJSON('["appstream-8.4","remi-8.5"]') }}
     env:
       BRANCH: ${{ github.head_ref || github.ref_name }}
       FRAMEWORK_KEY: ${{ secrets.TLANIA_FRAMEWORK_DEPLOY_KEY }}
       EMAIL_ADMIN_KEY: ${{ secrets.TLANIA_EMAIL_ADMIN_DEPLOY_KEY }}
+      CONFIG_HELPERS_KEY: ${{ secrets.TLANIA_CONFIG_HELPERS_DEPLOY_KEY }}
+      DEBIAN_FRONTEND: noninteractive
     steps:
       # without git in the image, checkout downloads a tarball without .git and the tests
-      # that list files with git ls-files find nothing
-      - run: dnf -y -q install git openssh-clients
+      # that list files with git ls-files find nothing; ca-certificates is only a
+      # Recommends of git, and without it the HTTPS fetch fails ("SSL CA cert")
+      - run: |
+          apt-get -qq update
+          apt-get -y -qq install --no-install-recommends ca-certificates git openssh-client
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           path: ${{ github.event.repository.name }}
@@ -72,33 +70,26 @@ jobs:
           }
           sibling tlania-framework "$FRAMEWORK_KEY"
           sibling tlania-email_admin "$EMAIL_ADMIN_KEY"
-      - name: Build RPM and run tests
+          # the platform layer (D42): tests of every repo load it from ../tlania-config_helpers
+          sibling tlania-config_helpers "$CONFIG_HELPERS_KEY"
+      - name: Build .deb packages and run tests
         working-directory: ${{ github.event.repository.name }}
-        env:
-          PHP_STREAM: ${{ matrix.php }}
-        run: bash .github/ci/el10.sh
-      - name: rpmlint (fails only on invalid licenses)
-        working-directory: ${{ github.event.repository.name }}
-        shell: bash
-        run: |
-          dnf -y -q install rpmlint >/dev/null 2>&1 || { echo "::warning::rpmlint not installable"; exit 0; }
-          rpmlint ci-out/*.rpm > ci-out/rpmlint.txt 2>&1 || true
-          grep -E 'invalid-license' ci-out/rpmlint.txt && { echo "::error::invalid license tag"; exit 1; } || true
-          tail -3 ci-out/rpmlint.txt
+        run: bash .github/ci/deb13.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: success() && matrix.php == 'appstream-8.4'
+        if: success()
         with:
-          name: rpms-${{ github.event.repository.name }}-${{ github.sha }}
-          path: ${{ github.event.repository.name }}/ci-out/*.rpm
+          name: debs-${{ github.event.repository.name }}-${{ github.sha }}
+          path: ${{ github.event.repository.name }}/ci-out/*.deb
           retention-days: 14
-      # on failure: only the build log and the output of the failing tests (artifact space is small)
+      # on failure: only the build log, the lintian report and the output of the failing
+      # tests (artifact space is small)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
-          name: el10-${{ matrix.php }}-logs
+          name: deb13-logs
           path: |
             ${{ github.event.repository.name }}/ci-out/
-            !${{ github.event.repository.name }}/ci-out/*.rpm
+            !${{ github.event.repository.name }}/ci-out/*.deb
           retention-days: 7
           if-no-files-found: ignore
 

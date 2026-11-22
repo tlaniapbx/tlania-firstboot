@@ -1,0 +1,120 @@
+#!/bin/sh
+# postinst of tlania-firstboot (R4, R6, R8; T15.4b): the RPM %post and %posttrans.
+# configure, on install ($2 empty) and on upgrade ($2 = old version):
+#  - /etc/tlania.conf (credentials other packages read) is created empty, root:root 0600,
+#    when missing. An existing file is never rewritten: the default "cyrususerpwd=tlania"
+#    line is appended only when the file has no cyrususerpwd, as the RPM did (on install
+#    only when MariaDB already has its system database; on upgrade always);
+#  - /var/lib/tlania-firstboot/pending is set while /etc/tlania.conf has no mysqlrootpwd=:
+#    the next boot asks the passwords. A configured system never gets it back;
+#  - the compat SQL (grants of asteriskuser) while MariaDB has no asteriskcdrdb database.
+#    The data directory is the one mariadbd reports (its compiled default plus /etc/mysql),
+#    not a literal path; unknown -> treated as missing (the SQL only grants, so running it
+#    twice is harmless). Only the first boot applies the spool (tlania-admin-passwords
+#    --init), so the SQL is queued in /var/spool/tlania-mysqldbscripts only while the first
+#    boot is pending (F5). On a configured system it is applied now through the root
+#    unix_socket of Debian's MariaDB (no password, nothing in argv) when the server answers,
+#    and otherwise reported; neither case fails the package. The spool is written only when
+#    it is a root-owned directory, and a symlink at the target is replaced, never followed;
+#  - last (the RPM %posttrans): tlania-admin-passwords --drop-implicit-remote-root when
+#    MariaDB answers on the socket of the platform layer. It never fails this script: a
+#    failure is printed and logged to the journal.
+# The units are enabled by dh_installsystemd --no-start (never started here, R8).
+set -e
+
+conf=/etc/tlania.conf
+state=/var/lib/tlania-firstboot
+spool=/var/spool/tlania-mysqldbscripts
+compat=/usr/share/tlania-firstboot/compat-dbscripts/02-asteriskuser-password.sql
+
+# a message on stderr and in the journal; never fails the script
+note() {
+    echo "tlania-firstboot: $*" >&2
+    logger -t tlania-firstboot -- "postinst: $*" 2>/dev/null || true
+}
+
+# Root-safety (L34): the spool is written only when it is a root-owned real directory that
+# nobody else can write, and the target is created fresh (a planted symlink is removed by
+# rm, never followed by install)
+queue_compat_sql() {
+    if [ -d "$spool" ] && [ ! -L "$spool" ] && [ "$(stat -c %u "$spool")" = 0 ] \
+            && [ -z "$(find "$spool" -maxdepth 0 -perm /022)" ]; then
+        rm -f "$spool/${compat##*/}"
+        install -m 0644 "$compat" "$spool/${compat##*/}"
+    else
+        note "$spool is not a root-owned directory writable by root only: the compat SQL is not queued"
+    fi
+}
+
+# MariaDB data directory as the server sees it; empty when mariadbd cannot tell
+mariadb_datadir() {
+    if command -v mariadbd >/dev/null 2>&1; then
+        mariadbd --verbose --help 2>/dev/null | awk '$1 == "datadir" { print $2; exit }'
+    fi
+}
+
+case "$1" in
+    configure)
+        # shellcheck source=/dev/null
+        . /usr/share/tlania/platform.sh
+        socket=$(platform_get file.mariadb_socket) || socket=
+        datadir=$(mariadb_datadir) || datadir=
+        datadir=${datadir%/}
+
+        # R7: the state directory holds the first-boot markers, root only as in the RPM
+        # (%dir 0700); dpkg reapplies the override on every unpack. An administrator's
+        # override is kept.
+        if ! dpkg-statoverride --list "$state" >/dev/null 2>&1; then
+            dpkg-statoverride --update --add root root 0700 "$state"
+        fi
+
+        if [ ! -e "$conf" ]; then
+            install -m 0600 /dev/null "$conf"
+        fi
+        if [ -n "$2" ] || { [ -n "$datadir" ] && [ -d "$datadir/mysql" ]; }; then
+            if [ -f "$conf" ] && ! grep -q cyrususerpwd "$conf"; then
+                # a last line without its newline is completed first
+                if [ -s "$conf" ] && [ -n "$(tail -c 1 "$conf")" ]; then
+                    echo >> "$conf"
+                fi
+                echo "cyrususerpwd=tlania" >> "$conf"
+            fi
+        fi
+
+        if ! grep -qs '^mysqlrootpwd=' "$conf"; then
+            touch "$state/pending"
+        fi
+
+        if [ -z "$datadir" ] || [ ! -d "$datadir/asteriskcdrdb" ]; then
+            if [ -e "$state/pending" ]; then
+                queue_compat_sql
+            elif [ -n "$socket" ] && [ -S "$socket" ] && command -v mariadb >/dev/null 2>&1 \
+                    && mariadb -u root < "$compat" 2>/dev/null; then
+                echo "tlania-firstboot: compat grants of asteriskuser applied"
+            else
+                note "the compat grants of asteriskuser were not applied (MariaDB is not running or" \
+                    "has no asteriskuser yet); apply them as root: mariadb -u root < $compat"
+            fi
+        fi
+
+        if [ -n "$socket" ] && [ -S "$socket" ]; then
+            if ! out=$(tlania-admin-passwords --drop-implicit-remote-root 2>&1); then
+                note "tlania-admin-passwords --drop-implicit-remote-root failed: $out"
+            elif [ -n "$out" ]; then
+                echo "$out"
+            fi
+        fi
+        ;;
+
+    abort-upgrade|abort-remove|abort-deconfigure|triggered)
+        ;;
+
+    *)
+        echo "postinst called with unknown argument '$1'" >&2
+        exit 1
+        ;;
+esac
+
+#DEBHELPER#
+
+exit 0

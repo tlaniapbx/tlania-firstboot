@@ -1,0 +1,7 @@
+tlania-firstboot usr/libexec/tlania-firstboot
+generate_self_signed.sh usr/libexec/tlania-firstboot
+tlania-admin-passwords usr/bin
+change-passwords usr/bin
+tlania-firstboot.service usr/lib/systemd/system
+amportal-reload.service usr/lib/systemd/system
+compat-dbscripts/02-asteriskuser-password.sql usr/share/tlania-firstboot/compat-dbscripts

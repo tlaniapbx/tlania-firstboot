@@ -1,0 +1,1 @@
+tests/deb_lifecycle_test.sh   # install, upgrade, remove and purge of the built package with dpkg

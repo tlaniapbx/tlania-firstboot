@@ -6,7 +6,9 @@
 #    others, not even for a moment), certificate with extendedKeyUsage serverAuth,clientAuth
 #    given on the command line: the system openssl.cnf is not edited (D26); the web server
 #    unit is restarted;
-#  - re-run: the existing pair is kept, nothing is restarted;
+#  - right after a new pair, Tlania's HTTPS site (file.apache_ssl_vhost, tlania-ssl) is
+#    enabled with a2ensite before the restart; without the site file it is not (L22);
+#  - re-run: the existing pair is kept, nothing is restarted or enabled;
 #  - no ssl-cert group: fails with a message, no key file is left;
 #  - a key missing from the platform data: exit 2, nothing created.
 # Runs a copy of the script whose platform.sh path points at the sibling checkout
@@ -36,11 +38,13 @@ sed "s|/usr/share/tlania/platform.sh|$layer_sh|g" "$script" > "$tmp/gss.sh"
 # platform data: Debian values with the TLS paths moved into the fake root
 sed -e "s|^dir.tls=.*|dir.tls=$fr/etc/ssl/tlania|" \
     -e "s|^file.tls_cert=.*|file.tls_cert=$fr/etc/ssl/tlania/tlania.crt|" \
-    -e "s|^file.tls_key=.*|file.tls_key=$fr/etc/ssl/tlania/tlania.key|" "$layer_conf" > "$tmp/platform.conf"
+    -e "s|^file.tls_key=.*|file.tls_key=$fr/etc/ssl/tlania/tlania.key|" \
+    -e "s|^file.apache_ssl_vhost=.*|file.apache_ssl_vhost=$fr/etc/apache2/sites-available/tlania-ssl.conf|" \
+    "$layer_conf" > "$tmp/platform.conf"
 grep -v '^file.tls_key=' "$tmp/platform.conf" > "$tmp/platform-nokey.conf"
 
 # stubs append "<name> <argv>" to $LOG
-for c in systemctl chgrp chown; do
+for c in systemctl chgrp chown a2ensite; do
     printf '#!/bin/bash\necho "%s $*" >> "$LOG"\nexit 0\n' "$c" > "$tmp/bin/$c"
 done
 # getent group ssl-cert: NO_SSLCERT=1 simulates a system without the group
@@ -56,6 +60,8 @@ run() { # [VAR=value ...] are passed in the environment
     log=$(cat "$tmp/log")
 }
 key=$fr/etc/ssl/tlania/tlania.key; crt=$fr/etc/ssl/tlania/tlania.crt
+vhost=$fr/etc/apache2/sites-available/tlania-ssl.conf
+mkdir -p "$(dirname "$vhost")"; : > "$vhost"
 
 grep -v '^[[:space:]]*#' "$script" | grep -q 'openssl.cnf' && bad "the script still uses openssl.cnf by path" \
     || ok "the system openssl.cnf is not named, so not edited"
@@ -73,6 +79,9 @@ grep -qx "chgrp ssl-cert $fr/etc/ssl/tlania/.tlania-key.[A-Za-z0-9]*" <<< "$log"
     && ok "key group set to ssl-cert on the temporary file, before it is renamed into place" || bad "chgrp: $log"
 grep -qx "systemctl restart apache2" <<< "$log" && ok "web server restarted through unit.apache (apache2)" \
     || bad "restart: $log"
+[ "$(grep -E '^(a2ensite|systemctl)' <<< "$log")" = "$(printf 'a2ensite -q tlania-ssl\nsystemctl restart apache2')" ] \
+    && ok "HTTPS site tlania-ssl (file.apache_ssl_vhost) enabled, then the web server restarted" \
+    || bad "a2ensite before restart: $log"
 txt=$(openssl x509 -in "$crt" -noout -text 2>/dev/null)
 grep -q 'TLS Web Server Authentication, TLS Web Client Authentication' <<< "$txt" \
     && ok "certificate has extendedKeyUsage serverAuth,clientAuth" || bad "no EKU: $txt"
@@ -88,7 +97,14 @@ k1=$(cat "$key"); c1=$(cat "$crt")
 run
 [ "$rc" = 0 ] && [ "$(cat "$key")" = "$k1" ] && [ "$(cat "$crt")" = "$c1" ] && ok "re-run: existing pair kept, exit 0" \
     || bad "re-run: rc $rc, pair changed"
-grep -q '^systemctl' <<< "$log" && bad "re-run restarted the web server: $log" || ok "re-run: nothing restarted"
+grep -qE '^(systemctl|a2ensite)' <<< "$log" && bad "re-run restarted or enabled something: $log" \
+    || ok "re-run: nothing restarted, site not enabled again"
+
+# 2b. no site file (tlania-framework not installed): the pair is created, no a2ensite
+rm -rf "${fr:?}/etc"
+run
+[ "$rc" = 0 ] && [ -f "$key" ] && ! grep -q '^a2ensite' <<< "$log" && grep -qx "systemctl restart apache2" <<< "$log" \
+    && ok "no site file: pair created, nothing enabled, web server restarted" || bad "no site file: rc $rc $log"
 
 # 3. no ssl-cert group: fails with a message, no key left behind
 rm -rf "${fr:?}/etc"

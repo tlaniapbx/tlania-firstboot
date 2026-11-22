@@ -1,0 +1,21 @@
+#!/usr/bin/make -f
+# tlania-firstboot: shell and PHP scripts, two systemd units and an SQL file; nothing to
+# compile. The repository tests run in CI (.github/ci/deb13.sh), never during the build.
+
+PKG := debian/tlania-firstboot
+
+%:
+	dh $@
+
+override_dh_auto_build override_dh_auto_test:
+	:
+
+# R8: first-boot units are enabled on install and never started by the package: they run
+# on the next boot while a step is pending (tlania-firstboot --needed).
+override_dh_installsystemd:
+	dh_installsystemd --no-start tlania-firstboot.service amportal-reload.service
+
+# the state directory is 0700 through dpkg-statoverride in postinst (R7)
+execute_after_dh_fixperms:
+	chmod 0755 $(PKG)/usr/libexec/tlania-firstboot/* $(PKG)/usr/bin/*
+	chmod 0644 $(PKG)/usr/share/tlania-firstboot/compat-dbscripts/*.sql

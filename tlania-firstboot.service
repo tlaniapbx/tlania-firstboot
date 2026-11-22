@@ -17,8 +17,8 @@ Before=getty@tty1.service
 
 [Service]
 Type=oneshot
-ExecCondition=/usr/libexec/tlania-firstboot --needed
-ExecStart=/usr/libexec/tlania-firstboot
+ExecCondition=/usr/libexec/tlania-firstboot/tlania-firstboot --needed
+ExecStart=/usr/libexec/tlania-firstboot/tlania-firstboot
 RemainAfterExit=no
 WorkingDirectory=/
 Environment=TERM=linux
