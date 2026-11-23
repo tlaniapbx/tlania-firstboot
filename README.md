@@ -19,9 +19,9 @@ la imagen ISO, y por eso se aplican en el primer arranque del sistema recién in
 Modernización (este fork)
 ----
 
-Este fork ([tlaniapbx/firstboot](https://github.com/tlaniapbx/firstboot)) es parte del port
+Este fork ([tlaniapbx/tlania-firstboot](https://github.com/tlaniapbx/tlania-firstboot)) es parte del port
 de Tlania a Debian 13 (antes AlmaLinux 10), PHP 8.4 y MariaDB 11.8 (ver
-[tlaniapbx/framework](https://github.com/tlaniapbx/framework)). La rama `main` contiene el
+[tlaniapbx/tlania-framework](https://github.com/tlaniapbx/tlania-framework)). La rama `main` contiene el
 trabajo; `master` es una copia sin cambios del original.
 
 **Paquete Debian (rama `debian13`):** el paquete es `tlania-firstboot` (`debian/`, formato
