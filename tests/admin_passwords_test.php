@@ -689,6 +689,17 @@ check(count($warnings) == 0, 'no PHP warning when a spool script removed itself:
 check(!file_exists($self) && !file_exists($other), 'spool scripts are gone after they ran');
 $GLOBALS['g_cli_mode'] = FALSE;
 
+// ----------- T15.7: first boot proposes Spanish (voice of Tania), English stays selectable
+$src = file_get_contents($SCRIPT);
+$body = preg_match('/function action_changeLanguage\(\)\s*\{(.*?)\n\}/s', $src, $m) ? $m[1] : '';
+$set = strpos($body, "putenv('TLANIA_DEFAULT_LANGUAGE=es');");
+$run = strpos($body, 'system("/usr/bin/tlania-change-language');
+$unset = strpos($body, "putenv('TLANIA_DEFAULT_LANGUAGE');");
+check($set !== FALSE && $run !== FALSE && $set < $run,
+    'first boot runs tlania-change-language with TLANIA_DEFAULT_LANGUAGE=es');
+check($unset !== FALSE && $unset > $run, 'TLANIA_DEFAULT_LANGUAGE is cleared after the language dialog');
+check(getenv('TLANIA_DEFAULT_LANGUAGE') === FALSE, 'loading the script sets no TLANIA_DEFAULT_LANGUAGE');
+
 // ---------------------------------------------------------------- result
 if ($failures == 0) {
     rm_tree($scratch);

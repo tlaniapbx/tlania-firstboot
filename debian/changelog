@@ -1,3 +1,12 @@
+tlania-firstboot (5.0.0.12) trixie; urgency=medium
+
+  * tlania-admin-passwords --init: the PBX language dialog proposes Spanish
+    (TLANIA_DEFAULT_LANGUAGE=es for tlania-change-language), the default
+    language of Tlania with the voice of Tania (T15.7); English stays
+    selectable. An older tlania-change-language ignores the variable.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Sun, 22 Nov 2026 18:00:00 -0600
+
 tlania-firstboot (5.0.0.11) trixie; urgency=medium
 
   * T17.3, first boot on Debian 13:
