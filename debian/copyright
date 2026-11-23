@@ -3,7 +3,7 @@ Upstream-Name: tlania-firstboot
 Upstream-Contact: Evert Daniel Romero Garrido <taniapbx@gmail.com>
 Source: https://github.com/tlaniapbx/tlania-firstboot
 Comment: Generated from LICENSE, NOTICE and THIRD_PARTY.md of the repository (R10).
- License of the component (RPM License field kept): GPL-3.0-or-later.
+ License of the component: GPL-3.0-or-later.
  Nothing was relicensed: every file keeps its original license and copyright header.
  The repository bundles no third-party code (THIRD_PARTY.md).
  Tlania is distributed with packages of Debian 13. Tlania is not Debian and is not
