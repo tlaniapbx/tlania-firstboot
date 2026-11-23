@@ -1,3 +1,10 @@
+tlania-firstboot (5.0.0.14) trixie; urgency=medium
+
+  * Maintainer is the official project identity (FX-51); Homepage, Vcs and
+    Source fields point at github.com/tlaniapbx.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Sun, 22 Nov 2026 23:30:00 -0600
+
 tlania-firstboot (5.0.0.13) trixie; urgency=medium
 
   * tlania-admin-passwords --cli init (unattended first boot, FX-31): the
