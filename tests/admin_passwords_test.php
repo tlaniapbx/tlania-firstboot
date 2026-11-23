@@ -130,6 +130,10 @@ write_stub("$bin/dialog", "$scratch/dialog.log");
 write_stub("$binMysqlOnly/mysql", "$scratch/mysql-only.log");
 $oldPath = getenv('PATH');
 putenv("PATH=$bin");
+// FX-31: --cli init applies the language; never the real tlania-change-language of this machine
+write_stub("$scratch/change-language-stub", "$scratch/change-language-stub.log");
+$GLOBALS['g_language'] = array('lang_file' => "$scratch/ipbx.lang",
+    'change_language' => "$scratch/change-language-stub");
 
 // ------------------------------------------- 1+2: --cli y el cliente SQL
 $GLOBALS['g_cli_mode'] = TRUE;
@@ -699,6 +703,48 @@ check($set !== FALSE && $run !== FALSE && $set < $run,
     'first boot runs tlania-change-language with TLANIA_DEFAULT_LANGUAGE=es');
 check($unset !== FALSE && $unset > $run, 'TLANIA_DEFAULT_LANGUAGE is cleared after the language dialog');
 check(getenv('TLANIA_DEFAULT_LANGUAGE') === FALSE, 'loading the script sets no TLANIA_DEFAULT_LANGUAGE');
+
+// ----------- FX-31: an unattended --cli init leaves a new system in Spanish, not English
+// --cli init never shows the language dialog of --init; without a configured language (a
+// trusted /tmp/ipbx.lang written by tlania-change-language) it applies Spanish (es) to the web
+// GUI, the panel and tlaniaPBX, as asterisk.conf defaultlanguage = es.
+if (!function_exists('action_cliLanguage') || !function_exists('cli_install_language')) {
+    check(FALSE, 'action_cliLanguage() and cli_install_language() exist');
+} else {
+    $GLOBALS['g_cli_mode'] = TRUE;
+    $cl = "$scratch/tlania-change-language"; $clLog = "$scratch/change-language.log";
+    file_put_contents($cl, "#!/bin/sh\nprintf 'ARGS[%s] DEFAULT[%s]\\n' \"\$*\" \"\${TLANIA_DEFAULT_LANGUAGE:-}\" >> "
+        .escapeshellarg($clLog)."\nexit \${CL_RC:-0}\n");
+    chmod($cl, 0755);
+    ob_start(); $r = action_cliLanguage(FALSE, $cl); $out = ob_get_clean();
+    check($r === TRUE, 'no configured language: action_cliLanguage succeeds');
+    check(@file_get_contents($clLog) === "ARGS[es] DEFAULT[]\n",
+        'no configured language: tlania-change-language es runs (no dialog): '.trim((string)@file_get_contents($clLog)));
+    check(strpos($out, 'es') !== FALSE, '--cli reports the language it applied: '.trim($out));
+    @unlink($clLog);
+    ob_start(); $r = action_cliLanguage(TRUE, $cl); ob_end_clean();
+    check($r === TRUE && @file_get_contents($clLog) === "ARGS[] DEFAULT[]\n",
+        'a configured language (/tmp/ipbx.lang) is applied as chosen: tlania-change-language without argument');
+    @unlink($clLog);
+    putenv('CL_RC=1');
+    ob_start(); $r = action_cliLanguage(FALSE, $cl); ob_end_clean();
+    putenv('CL_RC');
+    check($r === FALSE, 'a failing tlania-change-language is reported (FALSE)');
+    check(cli_install_language(array('ipbxLang' => 'en'), FALSE) === 'es_ES',
+        'no configured language: install_amp gets --language=es_ES');
+    check(cli_install_language(array('ipbxLang' => 'fr_FR'), TRUE) === 'fr_FR',
+        'a configured language reaches install_amp unchanged');
+    // the --cli init flow applies it once the passwords are set; --change never does
+    $cliBody = preg_match('/function action_cliPasswords\(\$opt\)\s*\{(.*?)\n\}/s', file_get_contents($SCRIPT), $m) ? $m[1] : '';
+    $init = strpos($cliBody, 'case "init":'); $chg = strpos($cliBody, 'case "change":');
+    $web = strpos($cliBody, 'tlania_cli_web_passwd(TRUE,$opt[1][2])', (int)$init);
+    $lang = strpos($cliBody, 'action_cliLanguage(', (int)$init);
+    check($init !== FALSE && $web !== FALSE && $lang !== FALSE && $web < $lang && $lang < $chg,
+        '--cli init applies the language after the web password, inside the init case');
+    check(substr_count($cliBody, 'action_cliLanguage(') === 1, '--cli change does not touch the language');
+    @unlink($cl);
+    $GLOBALS['g_cli_mode'] = FALSE;
+}
 
 // ---------------------------------------------------------------- result
 if ($failures == 0) {

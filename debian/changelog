@@ -1,3 +1,15 @@
+tlania-firstboot (5.0.0.13) trixie; urgency=medium
+
+  * tlania-admin-passwords --cli init (unattended first boot, FX-31): the
+    language dialog of --init never runs, so the web GUI stayed in English
+    while Asterisk speaks Spanish. Without a configured language (a trusted
+    /tmp/ipbx.lang from tlania-change-language) it now runs
+    "tlania-change-language es" once the passwords are set and gives
+    install_amp --language=es_ES; a configured language is applied as
+    chosen. A failure is reported on stderr and does not fail the first boot.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Sun, 22 Nov 2026 23:00:00 -0600
+
 tlania-firstboot (5.0.0.12) trixie; urgency=medium
 
   * tlania-admin-passwords --init: the PBX language dialog proposes Spanish
