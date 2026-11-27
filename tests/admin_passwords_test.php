@@ -845,6 +845,64 @@ check($ret === TRUE && file_exists("$scratch/newdir/modules/.lock"), 'lock: a mi
 $GLOBALS['g_spool']['lock'] = "$scratch/modules/.lock";
 $GLOBALS['g_cli_mode'] = FALSE;
 
+// ------------------------------------------- fatal paths: message on stderr, exit status 1
+// die("...")/exit("...") print on stdout and exit with 0: tlania-firstboot, change-passwords
+// and the systemd unit took a fatal error for a success. Each one runs in a child process
+// (exit ends it); systemctl is replaced by a stand-in that fails or succeeds.
+function run_fatal($sSrcFile, $sCall)
+{
+    global $scratch;
+    $out = "$scratch/fatal.stdout"; $err = "$scratch/fatal.stderr";
+    $p = proc_open(array(PHP_BINARY, '-r', 'define("TLANIA_HELPER_NO_MAIN", TRUE);'
+        .' eval("?>".file_get_contents($argv[1])); '.$sCall, $sSrcFile),
+        array(0 => array('file', '/dev/null', 'r'), 1 => array('file', $out, 'w'),
+            2 => array('file', $err, 'w')), $pipes);
+    $rc = proc_close($p);
+    return array($rc, (string)@file_get_contents($out), (string)@file_get_contents($err));
+}
+$ctlFail = "$scratch/systemctl-fail"; $ctlOk = "$scratch/systemctl-ok";
+file_put_contents($ctlFail, "#!/bin/sh\nexit 3\n"); chmod($ctlFail, 0755);
+file_put_contents($ctlOk, "#!/bin/sh\nexit 0\n"); chmod($ctlOk, 0755);
+file_put_contents("$scratch/ap-ctlfail.php", str_replace('/usr/bin/systemctl', $ctlFail, $src));
+file_put_contents("$scratch/ap-ctlok.php", str_replace('/usr/bin/systemctl', $ctlOk, $src));
+$fatals = array(
+    array("$scratch/ap-ctlfail.php", 'check_mysql_running();',
+        'FATAL: unable to start MariaDB database server!', 'MariaDB cannot be started'),
+    array("$scratch/ap-ctlok.php", 'action_cliPasswords(array(array(), array()));',
+        "Parameter for --cli must be nonempty. 'init' and 'change' are valid parameters", '--cli without a parameter'),
+    array("$scratch/ap-ctlok.php", 'action_cliPasswords(array(array(), array("bogus")));',
+        'Not a valid option for cli: init or change', '--cli with an unknown parameter'),
+    array("$scratch/ap-ctlok.php", 'validate_passwd_cli(array(array(), array("init")));',
+        'MariaDB root password must be nonempty.', 'no MariaDB password'),
+    array("$scratch/ap-ctlok.php", 'validate_passwd_cli(array(array(), array("init", "Good.pw1")));',
+        'Admin root password must be nonempty.', 'no admin password'),
+    array("$scratch/ap-ctlok.php", 'char_validate_passwd("bad;pw", "Admin");',
+        'Admin password may only contain alphanumeric characters, spaces, or the following: .@=_!-.',
+        'a password with a forbidden character'),
+);
+foreach ($fatals as $f) {
+    list($rc, $sOut, $sErr) = run_fatal($f[0], $f[1]);
+    check($rc === 1, "fatal ($f[3]): exit status 1 (got $rc)");
+    check(strpos($sErr, $f[2]) !== FALSE && strpos($sOut, $f[2]) === FALSE,
+        "fatal ($f[3]): the message goes to stderr, not stdout");
+}
+// previous behaviour kept: MariaDB already running (or started) -> no message, exit 0
+list($rc, $sOut, $sErr) = run_fatal("$scratch/ap-ctlok.php", 'var_dump(check_mysql_running());');
+check($rc === 0 && $sErr === '' && strpos($sOut, 'FATAL') === FALSE,
+    'MariaDB active: check_mysql_running() goes on (exit 0, nothing on stderr)');
+check(preg_match('/\b(die|exit)\s*\(\s*["\']/', file_get_contents($SCRIPT)) === 0,
+    'no die("...")/exit("...") left: a message never travels with exit status 0');
+// the real entry point (Console_Getopt of php-pear): --cli without a parameter fails with 1
+if (@include_once 'Console/Getopt.php') {
+    $p = proc_open(array(PHP_BINARY, $SCRIPT, '--cli'), array(0 => array('file', '/dev/null', 'r'),
+        1 => array('file', "$scratch/main.stdout", 'w'), 2 => array('file', "$scratch/main.stderr", 'w')), $pipes);
+    $rc = proc_close($p);
+    check($rc === 1 && strpos((string)@file_get_contents("$scratch/main.stderr"), 'Parameter for --cli must be nonempty') !== FALSE,
+        "tlania-admin-passwords --cli (no parameter): exit 1, message on stderr (got $rc)");
+} else {
+    print "SKIP: Console/Getopt.php (php-pear) not installed: entry point not run\n";
+}
+
 // ---------------------------------------------------------------- result
 if ($failures == 0) {
     rm_tree($scratch);

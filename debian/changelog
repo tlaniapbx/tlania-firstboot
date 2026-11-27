@@ -1,3 +1,16 @@
+tlania-firstboot (5.0.0.16) trixie; urgency=medium
+
+  * tlania-admin-passwords: the fatal errors (MariaDB cannot be started, --cli
+    without a parameter or with an unknown one, a missing or invalid password)
+    print their message on stderr and exit with status 1. They used
+    die("...")/exit("..."), which print on stdout and exit with 0, so
+    tlania-firstboot took a first boot whose MariaDB never started for a
+    success (pending removed, passwords never set) and change-passwords and
+    tlania-firstboot.service reported success. "Password configuration already
+    present." still exits 0 (the first boot is already done).
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 10:48:24 +0000
+
 tlania-firstboot (5.0.0.15) trixie; urgency=medium
 
   * First boot: a failing database script of /var/spool/tlania-mysqldbscripts
