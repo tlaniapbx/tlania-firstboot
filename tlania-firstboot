@@ -14,7 +14,10 @@
 #     removed then, so a failed step or a power loss resumes unattended from the same answers
 #     on the next boot; an unsafe or incomplete file is removed unused. The passwords travel
 #     in the environment of tlania-admin-passwords only, never in argv or in this script's
-#     output. A failed
+#     output. tlania-admin-passwords records the steps after the MariaDB root password
+#     (/var/lib/tlania-firstboot/init-steps): a step that failed (e.g. the web admin password)
+#     fails the run, pending and the answers file stay, and the next boot completes only the
+#     missing steps (the MariaDB password is not changed again). A failed
 #     install_amp fails the step (no password set); after 3 failed install_amp runs
 #     (installamp-attempts) it is no longer run at boot and /installamp stays for the admin.
 #  2. On a first boot the Tlania firewall (nftables table inet tlania, tlania-security) is

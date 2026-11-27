@@ -339,6 +339,21 @@ reset; answers_file 600; touch "$pending" "$installamp"; echo 3 > "$attempts"; r
 reset; answers_file 600; touch "$installamp"; echo 1 > "$attempts"; PW_RC=1 run
 answers_intact && ok "install_amp still due: answers file kept" || bad "install_amp due: answers lost"
 
+# 11f. tlania-admin-passwords --cli init set the MariaDB root password but a later step (the
+#      web admin password) failed: non-zero exit. pending and the answers file stay, the next
+#      boot runs --cli init again with the same answers (tlania-admin-passwords resumes from its
+#      step state, /var/lib/tlania-firstboot/init-steps, and completes the web password), and
+#      only then the file is removed
+reset; answers_file 600; touch "$pending"; PW_RC=1 run
+[ "$rc" != 0 ] && [ -e "$pending" ] && [ ! -e "$fwpending" ] && answers_intact && no_secret_out \
+    && ok "web password step failed: pending and answers file (0600, unchanged) kept" \
+    || bad "web password step failed: rc $rc pending=$([ -e "$pending" ] && echo y) answers=$([ -e "$answers" ] && echo y)"
+run
+grep -qx 'passwords --cli init' <<< "$log" && grep -qx 'env maria=Maria.Pw-1 admin=Admin Pw_2' <<< "$log" \
+    && ! grep -q 'passwords --init' <<< "$log" && [ "$rc" = 0 ] && [ ! -e "$pending" ] && [ ! -e "$answers" ] \
+    && ok "next boot: --cli init with the same answers (no dialog), completed, answers file removed" \
+    || bad "resume after the web password failure: rc $rc $log"
+
 # 12. a spool script failed during the password step (spool-pending): the passwords and the
 #     firewall are done (never asked again), the run fails and says so on the console, and
 #     the next boot retries only the spool (tlania-admin-passwords --apply-spool)

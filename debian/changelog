@@ -1,3 +1,21 @@
+tlania-firstboot (5.0.0.17) trixie; urgency=medium
+
+  * tlania-admin-passwords --init and --cli init: the first boot is resumable
+    per step. The MariaDB root password is saved to /etc/tlania.conf before
+    the certificate and the web admin password; when a later step failed, the
+    next boot printed "Password configuration already present." (exit 0),
+    tlania-firstboot removed its pending marker and the web admin password was
+    never set. The steps that finished are now recorded in
+    /var/lib/tlania-firstboot/init-steps (root, 0600) until the last one
+    succeeds; a re-run skips them and completes the missing ones without
+    asking for or changing the MariaDB password (--init asks only for the web
+    admin password; --cli init takes it again from the answers file, which
+    tlania-firstboot keeps until the first boot completes). "already present"
+    (exit 0) only once every step is done. A web password step that cannot
+    reach MariaDB now fails cleanly instead of with a PHP fatal error.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 10:57:48 +0000
+
 tlania-firstboot (5.0.0.16) trixie; urgency=medium
 
   * tlania-admin-passwords: the fatal errors (MariaDB cannot be started, --cli

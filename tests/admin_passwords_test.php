@@ -655,7 +655,7 @@ $cliInit = substr($src, strpos($src, 'case "init":'), 2000);
 check(strpos($src, "'post_install_amp' => '/usr/libexec/tlaniapbx/post-install-amp'") !== FALSE,
     'the post-install-amp runner of tlaniaPBX is /usr/libexec/tlaniapbx/post-install-amp');
 check(strpos($cliInit, 'action_installTlaniaPBX(') !== FALSE, '--cli init runs the deferred install_amp');
-check(strpos($cliInit, 'generate_self_signed_with_extended_key_usage()') !== FALSE,
+check(preg_match("/'certificate'\\s*=> 'generate_self_signed_with_extended_key_usage'/", $cliInit) === 1,
     '--cli init creates the self-signed certificate like --init');
 check(strpos($src, "'systemctl'   => '/usr/bin/systemctl'") !== FALSE, 'the restart uses /usr/bin/systemctl');
 
@@ -740,7 +740,7 @@ if (!function_exists('action_cliLanguage') || !function_exists('cli_install_lang
     // the --cli init flow applies it once the passwords are set; --change never does
     $cliBody = preg_match('/function action_cliPasswords\(\$opt\)\s*\{(.*?)\n\}/s', file_get_contents($SCRIPT), $m) ? $m[1] : '';
     $init = strpos($cliBody, 'case "init":'); $chg = strpos($cliBody, 'case "change":');
-    $web = strpos($cliBody, 'tlania_cli_web_passwd(TRUE,$opt[1][2])', (int)$init);
+    $web = strpos($cliBody, 'tlania_cli_web_passwd(TRUE, $sAdmin)', (int)$init);
     $lang = strpos($cliBody, 'action_cliLanguage(', (int)$init);
     check($init !== FALSE && $web !== FALSE && $lang !== FALSE && $web < $lang && $lang < $chg,
         '--cli init applies the language after the web password, inside the init case');
@@ -807,9 +807,13 @@ if (!function_exists('record_spool_result')) {
 $src = file_get_contents($SCRIPT);
 $cliBody = preg_match('/function action_cliPasswords\(\$opt\)\s*\{(.*?)\n\}/s', $src, $m) ? $m[1] : '';
 $initBody = preg_match('/function action_initPasswords\(\$opt\)\s*\{(.*?)\n\}/s', $src, $m) ? $m[1] : '';
-check(strpos($cliBody, 'if (!record_spool_result(apply_updatesql())) return FALSE;') !== FALSE,
+// both run the first boot through run_first_boot_init(), which records it
+$fbBody = preg_match('/function run_first_boot_init\(array \$aSteps\)\s*\{(.*?)\n\}/s', $src, $m) ? $m[1] : '';
+check(strpos($fbBody, 'if (!record_spool_result(apply_updatesql())) return FALSE;') !== FALSE
+    && strpos($cliBody, 'run_first_boot_init(') !== FALSE,
     '--cli init records the spool result (spool-pending) and fails when it cannot');
-check(strpos($initBody, 'if (!record_spool_result(apply_updatesql())) return FALSE;') !== FALSE,
+check(strpos($fbBody, 'if (!record_spool_result(apply_updatesql())) return FALSE;') !== FALSE
+    && strpos($initBody, 'run_first_boot_init(') !== FALSE,
     '--init records the spool result (spool-pending) and fails when it cannot');
 check(!preg_match('/^\s*apply_updatesql\(\);/m', $src), 'no caller ignores the result of apply_updatesql()');
 check(strpos($src, "'apply-spool'") !== FALSE && strpos($src, "case '--apply-spool':") !== FALSE,
@@ -902,6 +906,127 @@ if (@include_once 'Console/Getopt.php') {
 } else {
     print "SKIP: Console/Getopt.php (php-pear) not installed: entry point not run\n";
 }
+
+// ------------- first boot resumable per step (--init, --cli init)
+// The MariaDB root password reaches /etc/tlania.conf before the later steps (spool, certificate,
+// web admin password). A later step that failed left "Password configuration already present."
+// (exit 0) for every later boot: tlania-firstboot removed pending and the web admin password was
+// never set. Now the finished steps are recorded (root 0600, under /var/lib/tlania-firstboot/)
+// until the last one succeeds; a re-run skips them and completes the others without asking for
+// or changing the MariaDB password; "already present" (exit 0) only once everything is done.
+check(strpos($src, "'state' => '/var/lib/tlania-firstboot/init-steps'") !== FALSE,
+    'first boot: the step state is /var/lib/tlania-firstboot/init-steps');
+$jwtLine = 'pbxapijwtsecret='.base64_encode(str_repeat('k', 32))."\n";
+if (!function_exists('run_first_boot_init')) {
+    check(FALSE, 'run_first_boot_init() exists (first boot resumable per step)');
+} else {
+    $fbDir = "$scratch/fb-state"; mkdir($fbDir, 0700);
+    $fbState = "$fbDir/init-steps";
+    $GLOBALS['g_firstboot']['state'] = $fbState;
+    $fbSpool = "$scratch/fb-spool"; mkdir($fbSpool, 0700);
+    $savedSpoolDir = $GLOBALS['g_spool']['dir'];
+    $GLOBALS['g_spool']['dir'] = $fbSpool;
+    $GLOBALS['g_cli_mode'] = TRUE;
+    $calls = array('mariadb' => 0, 'certificate' => 0, 'web' => 0);
+    $webOk = FALSE;
+    $fbSteps = array(
+        // as tlania_cli_mysql_passwd(): the password is saved as soon as it is set
+        'mariadb' => function () use (&$calls) {
+            $calls['mariadb']++;
+            global $etc;
+            return file_put_contents("$etc/tlania.conf", "mysqlrootpwd=Maria.Pw-1\n", FILE_APPEND) !== FALSE;
+        },
+        'certificate' => function () use (&$calls) { $calls['certificate']++; return TRUE; },
+        'web' => function () use (&$calls, &$webOk) { $calls['web']++; return $webOk; },
+    );
+    $fbRun = function () use (&$fbSteps) {
+        ob_start(); $r = run_first_boot_init($fbSteps); $o = ob_get_clean();
+        return array($r, $o);
+    };
+    // 1. fresh system; the web admin password step fails after MariaDB succeeded
+    file_put_contents("$etc/tlania.conf", $jwtLine);
+    list($r, $o) = $fbRun();
+    $k = load_keys();
+    check($r === FALSE && $calls === array('mariadb' => 1, 'certificate' => 1, 'web' => 1),
+        'first boot: a failing web password step fails the run after MariaDB and the certificate ran');
+    check(isset($k['mysqlrootpwd']) && $k['mysqlrootpwd'] === 'Maria.Pw-1',
+        'first boot: the MariaDB root password stays saved after the later failure');
+    check(is_file($fbState) && (fileperms($fbState) & 0777) === 0600,
+        'first boot: the step state is kept (mode 0600) while a step is missing');
+    $st = is_file($fbState) ? file($fbState, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : array();
+    check(in_array('certificate', $st) && !in_array('web', $st),
+        'first boot: the state records the certificate as done and the web password as missing: '.implode(',', $st));
+    // 2. re-run: resumes, MariaDB not asked or changed, certificate skipped, web completed
+    $webOk = TRUE;
+    list($r, $o) = $fbRun();
+    $k = load_keys();
+    check($r === TRUE, 'first boot re-run: completes the missing step (TRUE)');
+    check($calls['mariadb'] === 1 && $calls['certificate'] === 1 && $calls['web'] === 2,
+        'first boot re-run: only the web password step runs again (MariaDB and certificate skipped): '.json_encode($calls));
+    check(strpos($o, 'already present') === FALSE && stripos($o, 'resum') !== FALSE,
+        'first boot re-run: says it resumes, not "already present": '.trim($o));
+    check($k['mysqlrootpwd'] === 'Maria.Pw-1', 'first boot re-run: the MariaDB root password is unchanged');
+    check(!file_exists($fbState), 'first boot re-run: the step state is removed once every step succeeded');
+    // 3. a third run: complete -> "already present" (NULL: exit 0), nothing runs
+    list($r, $o) = $fbRun();
+    check($r === NULL && strpos($o, 'Password configuration already present.') !== FALSE
+        && $calls === array('mariadb' => 1, 'certificate' => 1, 'web' => 2),
+        'first boot complete: "already present" (exit 0) and no step runs');
+    // 4. a system configured before this state existed (no state file): complete
+    file_put_contents("$etc/tlania.conf", "mysqlrootpwd=$ROOTPW\n");
+    list($r, $o) = $fbRun();
+    check($r === NULL && $calls['web'] === 2, 'configured system without step state: "already present"');
+    // 5. every step recorded (the final unlink did not happen): complete as well
+    file_put_contents($fbState, "certificate\nweb\n"); chmod($fbState, 0600);
+    list($r, $o) = $fbRun();
+    check($r === NULL && $calls['web'] === 2, 'every step recorded: "already present"');
+    // 6. stopped right after MariaDB (state empty): the certificate and the web password run
+    file_put_contents($fbState, ''); chmod($fbState, 0600);
+    list($r, $o) = $fbRun();
+    check($r === TRUE && $calls === array('mariadb' => 1, 'certificate' => 2, 'web' => 3) && !file_exists($fbState),
+        'stopped after MariaDB: certificate and web password completed, MariaDB not asked: '.json_encode($calls));
+    // 7. the state cannot be recorded: nothing is changed (MariaDB not touched), FALSE
+    file_put_contents("$etc/tlania.conf", $jwtLine);
+    $GLOBALS['g_firstboot']['state'] = "$scratch/no-such-dir/init-steps";
+    ob_start(); $r = run_first_boot_init($fbSteps); $o = ob_get_clean();
+    check($r === FALSE && $calls['mariadb'] === 1 && !isset(load_keys()['mysqlrootpwd']),
+        'first boot: a state that cannot be recorded fails before the MariaDB password is changed');
+    $GLOBALS['g_firstboot']['state'] = $fbState;
+    $GLOBALS['g_spool']['dir'] = $savedSpoolDir;
+    $GLOBALS['g_cli_mode'] = FALSE;
+}
+// --init and --cli init both go through the resumable steps; --init asks only for what is missing
+$src = file_get_contents($SCRIPT);
+$cliBody = preg_match('/function action_cliPasswords\(\$opt\)\s*\{(.*?)\n\}/s', $src, $m) ? $m[1] : '';
+$initBody = preg_match('/function action_initPasswords\(\$opt\)\s*\{(.*?)\n\}/s', $src, $m) ? $m[1] : '';
+check(strpos($cliBody, 'run_first_boot_init(') !== FALSE && strpos($initBody, 'run_first_boot_init(') !== FALSE,
+    '--cli init and --init run the first boot through run_first_boot_init()');
+check(preg_match("/'mariadb'\\s*=> 'tlania_prompt_mysql_passwd'/", $initBody) === 1
+    && strpos($initBody, 'tlania_prompt_web_passwd(FALSE)') !== FALSE,
+    '--init: the MariaDB dialog is a step of its own (skipped on a resume), the web dialog another');
+// the real --cli init in a child process: MariaDB password set, certificate done, web password
+// missing (the database is unreachable here: port 1). Before: "already present", exit 0.
+$fbE2e = "$scratch/fb-e2e"; mkdir($fbE2e, 0700);
+file_put_contents("$fbE2e/tlania.conf", $jwtLine."mysqlrootpwd=Maria.Pw-1\n");
+file_put_contents("$fbE2e/init-steps", "certificate\n"); chmod("$fbE2e/init-steps", 0600);
+mkdir("$fbE2e/spool", 0700);
+file_put_contents("$scratch/ap-fb.php", str_replace(array('/usr/bin/systemctl', 'mysql:host=localhost'),
+    array($ctlOk, 'mysql:host=127.0.0.1;port=1'), $src));
+$fbCall = '$GLOBALS["PASSWD_PATH"] = array('.var_export("$fbE2e/tlania.conf", TRUE).');'
+    .' $GLOBALS["g_mysql_running"] = TRUE;'
+    .' $GLOBALS["g_firstboot"]["state"] = '.var_export("$fbE2e/init-steps", TRUE).';'
+    .' $GLOBALS["g_installamp"]["marker"] = '.var_export("$fbE2e/no-installamp", TRUE).';'
+    .' $GLOBALS["g_spool"] = array("dir" => '.var_export("$fbE2e/spool", TRUE).', "lock" => '
+    .var_export("$fbE2e/.lock", TRUE).', "lock_wait" => 2, "pending" => '.var_export("$fbE2e/spool-pending", TRUE)
+    .', "console" => '.var_export("$fbE2e/console.log", TRUE).');'
+    .' $GLOBALS["g_language"]["lang_file"] = '.var_export("$fbE2e/ipbx.lang", TRUE).';'
+    .' $GLOBALS["g_cli_mode"] = TRUE; $GLOBALS["langs"] = array("ipbxLang" => "en");'
+    .' exit(action_cliPasswords(array(array(), array("init", "Other.Maria-9", "Admin.Pw-2"))) ? 0 : 1);';
+list($rc, $sOut, $sErr) = run_fatal("$scratch/ap-fb.php", $fbCall);
+check($rc === 1 && strpos($sOut, 'already present') === FALSE,
+    "--cli init with the web password missing: no \"already present\", the step fails (exit $rc): ".trim($sOut.' '.$sErr));
+check(is_file("$fbE2e/init-steps") && strpos((string)@file_get_contents("$fbE2e/tlania.conf"), "mysqlrootpwd=Maria.Pw-1\n") !== FALSE,
+    '--cli init resume: the step state is kept and the MariaDB password is not changed');
 
 // ---------------------------------------------------------------- result
 if ($failures == 0) {
