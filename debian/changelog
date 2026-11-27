@@ -1,3 +1,23 @@
+tlania-firstboot (5.0.0.18) trixie; urgency=medium
+
+  * tlania-admin-passwords --init and --cli init: the Cyrus admin password
+    (saslpasswd2) is a resumable first boot step of its own ("cyrus" in
+    /var/lib/tlania-firstboot/init-steps). It was part of the MariaDB step:
+    when saslpasswd2 failed after the MariaDB root password was saved, the
+    next boot resumed with the certificate and the web password only and the
+    Cyrus admin account was never created. The step sets the MariaDB root
+    password saved in /etc/tlania.conf and is retried by the next boot until
+    it succeeds; an init-steps file of 5.0.0.17 (no "cyrus" line) runs it on
+    the resume.
+  * tlania-firstboot: a spool retry (tlania-admin-passwords --apply-spool)
+    that fails without leaving spool-pending (the marker could not be
+    created) now fails the run and says so on tty1 and in the journal; it
+    exited 0 before.
+  * purge removes /etc/tlania-firstboot.answers (MariaDB root and web admin
+    passwords in plain text); remove keeps it, as before.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 11:15:43 +0000
+
 tlania-firstboot (5.0.0.17) trixie; urgency=medium
 
   * tlania-admin-passwords --init and --cli init: the first boot is resumable

@@ -11,12 +11,12 @@
 #     them (--cli init). The answers file (/etc/tlania-firstboot.answers, owned by root,
 #     mode 0600, lines TLANIA_MARIADB_PASSWORD=... and TLANIA_ADMIN_PASSWORD=...) is kept
 #     until the first boot completes (no marker left, or only an abandoned /installamp) and
-#     removed then, so a failed step or a power loss resumes unattended from the same answers
-#     on the next boot; an unsafe or incomplete file is removed unused. The passwords travel
-#     in the environment of tlania-admin-passwords only, never in argv or in this script's
-#     output. tlania-admin-passwords records the steps after the MariaDB root password
-#     (/var/lib/tlania-firstboot/init-steps): a step that failed (e.g. the web admin password)
-#     fails the run, pending and the answers file stay, and the next boot completes only the
+#     removed then (purge of the package removes it too), so a failed step or a power loss
+#     resumes unattended from the same answers on the next boot; an unsafe or incomplete file
+#     is removed unused. The passwords travel in the environment of tlania-admin-passwords
+#     only, never in argv or in this script's output. tlania-admin-passwords records the steps
+#     after the MariaDB root password (/var/lib/tlania-firstboot/init-steps): a step that
+#     failed (the Cyrus admin password, the web admin password) fails the run, pending and the answers file stay, and the next boot completes only the
 #     missing steps (the MariaDB password is not changed again). A failed
 #     install_amp fails the step (no password set); after 3 failed install_amp runs
 #     (installamp-attempts) it is no longer run at boot and /installamp stays for the admin.
@@ -31,7 +31,9 @@
 #  3. A database script of /var/spool/tlania-mysqldbscripts that failed during step 1 stays in
 #     the spool and tlania-admin-passwords leaves /var/lib/tlania-firstboot/spool-pending: the
 #     run fails and says so on the console, and the next boot retries only the spool
-#     (tlania-admin-passwords --apply-spool, no dialog), until it is applied.
+#     (tlania-admin-passwords --apply-spool, no dialog), until it is applied. A retry that fails
+#     without leaving spool-pending (the marker could not be recorded) fails the run as well
+#     and says so on the console and in the journal.
 # Each step keeps its own marker until it succeeds (pending -> firewall-pending -> none;
 # spool-pending), so a later boot retries only the step that failed.
 set -u
@@ -183,6 +185,7 @@ rc=0
 # a spool failure of an earlier boot is retried once per boot, never right after this boot's
 # password step left it
 spool_due=0; [ -e "$SPOOL_PENDING" ] && spool_due=1
+spool_rc=0
 if [ -e "$PENDING" ] || [ -e "$INSTALLAMP" ]; then
     set_passwords
     rc=$?
@@ -195,6 +198,7 @@ fi
 if [ $spool_due -eq 1 ] && [ -e "$SPOOL_PENDING" ]; then
     log "retrying the database scripts left in /var/spool/tlania-mysqldbscripts"
     "$ADMIN_PASSWORDS" --apply-spool
+    spool_rc=$?
 fi
 if [ $rc -eq 0 ] && [ -e "$FW_PENDING" ]; then
     if activate_firewall; then rm -f "$FW_PENDING"; else rc=1; fi
@@ -204,6 +208,13 @@ fi
 if [ -e "$SPOOL_PENDING" ]; then
     log "database scripts failed (kept in /var/spool/tlania-mysqldbscripts, see the messages" \
         "above): retried on the next boot, or run tlania-admin-passwords --apply-spool"
+    rc=1
+elif [ $spool_rc -ne 0 ]; then
+    # the retry failed and spool-pending could not be recorded (record_spool_result): no
+    # retry on the next boot, so the admin must run it
+    log "database scripts failed and the failure could not be recorded in $SPOOL_PENDING" \
+        "(kept in /var/spool/tlania-mysqldbscripts, see the messages above): not retried on the" \
+        "next boot, run tlania-admin-passwords --apply-spool"
     rc=1
 fi
 exit $rc

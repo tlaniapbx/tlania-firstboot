@@ -2,8 +2,10 @@
 # postrm of tlania-firstboot (R4, D40). remove and upgrade keep everything: the markers in
 # /var/lib/tlania-firstboot say whether the first boot still has work. purge removes what
 # this package created: /var/lib/tlania-firstboot (pending, firewall-pending, spool-pending,
-# installamp-attempts, init-steps), the compat SQL it queued, and /var/spool/tlania-mysqldbscripts when
-# nothing else is queued there (tlania-dbprocess of tlania-framework queues SQL in it too).
+# installamp-attempts, init-steps), the compat SQL it queued, /var/spool/tlania-mysqldbscripts when
+# nothing else is queued there (tlania-dbprocess of tlania-framework queues SQL in it too), and
+# the answers file /etc/tlania-firstboot.answers (MariaDB root and web admin passwords in plain
+# text; tlania-firstboot keeps it until the first boot completes, so remove keeps it too).
 # /etc/tlania.conf is never removed: it holds the MariaDB root password and the other
 # credentials that other packages read. Literal paths only; nothing else is assumed
 # installed (R4).
@@ -16,6 +18,7 @@ case "$1" in
             dpkg-statoverride --remove /var/lib/tlania-firstboot
         fi
         rm -rf /var/lib/tlania-firstboot
+        rm -f /etc/tlania-firstboot.answers
         rm -f /var/spool/tlania-mysqldbscripts/02-asteriskuser-password.sql
         if [ -d /var/spool/tlania-mysqldbscripts ]; then
             rmdir /var/spool/tlania-mysqldbscripts 2>/dev/null || true

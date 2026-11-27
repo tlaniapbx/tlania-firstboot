@@ -15,10 +15,11 @@
 #     and a drop that fails does not fail the upgrade; a file without cyrususerpwd gets
 #     the default line appended, as the RPM did;
 #  4. remove: unit files gone (their enable links stay until purge, as dh_installsystemd
-#     does), markers, spool and /etc/tlania.conf kept;
-#  5. purge: enable links, /var/lib/tlania-firstboot and the queued SQL gone, the spool kept while another
-#     file is queued in it and removed when empty, /etc/tlania.conf kept.
-# The package is left installed and /etc/tlania.conf, the markers and the spool are restored
+#     does), markers, spool, the answers file and /etc/tlania.conf kept;
+#  5. purge: enable links, /var/lib/tlania-firstboot, the answers file
+#     (/etc/tlania-firstboot.answers, plaintext passwords) and the queued SQL gone, the spool
+#     kept while another file is queued in it and removed when empty, /etc/tlania.conf kept.
+# The package is left installed and /etc/tlania.conf, the answers file, the markers and the spool are restored
 # on exit. Runs in CI (.github/ci/asroot) without systemd as PID 1; the "not started" checks
 # need systemd and run in a tlania/base:deb13 container.
 set -u
@@ -39,6 +40,7 @@ status() { dpkg-query -W -f='${db:Status-Status}' "$P" 2>/dev/null; }
 [ "$(status)" = installed ] || { bad "$P installed before the test (deb13.sh install step)"; finish; }
 
 conf=/etc/tlania.conf
+answers=/etc/tlania-firstboot.answers
 state=/var/lib/tlania-firstboot
 spool=/var/spool/tlania-mysqldbscripts
 sql=$spool/02-asteriskuser-password.sql
@@ -50,6 +52,7 @@ T=$(mktemp -d)
 
 # the administrator's state, restored on exit (the test also runs on a lab system)
 [ -e "$conf" ] && cp -a "$conf" "$T/conf.orig"
+[ -e "$answers" ] && cp -a "$answers" "$T/answers.orig"
 [ -d "$state" ] && cp -a "$state" "$T/state.orig"
 mkdir -p "$T/spool.orig"
 [ -d "$spool" ] && find "$spool" -mindepth 1 -maxdepth 1 ! -name "$(basename "$sql")" -exec mv -t "$T/spool.orig" {} +
@@ -58,6 +61,7 @@ restore() {
     [ -n "$fakedb" ] && rmdir "$fakedb" 2>/dev/null
     dpkg --purge "$P" >/dev/null 2>&1
     if [ -e "$T/conf.orig" ]; then cp -a "$T/conf.orig" "$conf"; else rm -f "$conf"; fi
+    if [ -e "$T/answers.orig" ]; then cp -a "$T/answers.orig" "$answers"; else rm -f "$answers"; fi
     dpkg -i "$deb" >/dev/null 2>&1 || echo "WARNING: final reinstall of $deb failed"
     if [ -d "$T/state.orig" ]; then rm -rf "$state"; cp -a "$T/state.orig" "$state"; fi
     mkdir -p "$spool"; find "$T/spool.orig" -mindepth 1 -maxdepth 1 -exec mv -t "$spool" {} +
@@ -185,6 +189,7 @@ check "upgrade, no cyrususerpwd: the default line appended, the rest kept" \
 # 4. remove
 cp -a "$T/conf.configured" "$conf"
 touch "$state/firewall-pending"
+( umask 077; printf 'TLANIA_MARIADB_PASSWORD=a\nTLANIA_ADMIN_PASSWORD=b\n' > "$answers" )
 out=$(dpkg -r "$P" 2>&1); rc=$?
 check "remove exits 0, package in config-files" '[ $rc = 0 ] && [ "$(status)" = config-files ]' || echo "$out" | tail -20
 # Debian keeps the enable links of a removed unit until purge (dh_installsystemd); with the
@@ -195,6 +200,7 @@ done
 check "remove: markers kept (firewall-pending)" '[ -f "$state/firewall-pending" ]'
 check "remove: /etc/tlania.conf kept byte-identical" 'cmp -s "$conf" "$T/conf.configured"'
 check "remove: queued compat SQL kept" '[ -f "$sql" ]'
+check "remove: the answers file kept (the first boot resumes from it)" '[ -f "$answers" ]'
 
 # 5. purge: the spool stays while another file is queued, goes when empty
 touch "$spool/zz-other.sql"
@@ -206,6 +212,7 @@ done
 check "purge: /var/lib/tlania-firstboot and its statoverride removed" '[ ! -e "$state" ] && ! dpkg-statoverride --list "$state" >/dev/null 2>&1'
 check "purge: the queued compat SQL removed, another queued file and the spool kept" '[ ! -e "$sql" ] && [ -f "$spool/zz-other.sql" ]'
 check "purge: /etc/tlania.conf kept byte-identical" 'cmp -s "$conf" "$T/conf.configured"'
+check "purge: the answers file (plaintext passwords) removed" '[ ! -e "$answers" ]'
 rm -f "$spool/zz-other.sql"
 dpkg -i "$deb" >/dev/null 2>&1
 # shellcheck disable=SC2034  # rc is read in the check condition (eval)

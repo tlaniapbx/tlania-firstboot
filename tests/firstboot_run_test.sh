@@ -60,8 +60,10 @@ echo "env maria=${TLANIA_MARIADB_PASSWORD-<unset>} admin=${TLANIA_ADMIN_PASSWORD
 n=$(cat "$TLANIA_INSTALLAMP_ATTEMPTS" 2>/dev/null); [ "${PW_RC:-0}" = 0 ] && [ "${n:-0}" -lt 3 ] && rm -f "$TLANIA_INSTALLAMP_MARKER"
 # SPOOL_FAIL=1: init sets the passwords but a spool script fails (spool-pending recorded);
 # --apply-spool (the retry) clears spool-pending when SPOOL_RC is 0, as record_spool_result()
+# SPOOL_NOMARK=1: the retry fails and spool-pending cannot be recorded (record_spool_result
+# returns FALSE): no marker, exit 1
 if [ "${1:-}" = --apply-spool ]; then
-    [ "${SPOOL_RC:-0}" = 0 ] && rm -f "$TLANIA_FIRSTBOOT_SPOOL_PENDING"
+    { [ "${SPOOL_RC:-0}" = 0 ] || [ -n "${SPOOL_NOMARK:-}" ]; } && rm -f "$TLANIA_FIRSTBOOT_SPOOL_PENDING"
     exit "${SPOOL_RC:-0}"
 fi
 [ "${PW_RC:-0}" = 0 ] && [ -n "${SPOOL_FAIL:-}" ] && touch "$TLANIA_FIRSTBOOT_SPOOL_PENDING"
@@ -379,6 +381,15 @@ run
 [ "$rc" = 0 ] && [ ! -e "$spoolpending" ] && grep -qx 'passwords --apply-spool' <<< "$log" \
     && ok "spool retry succeeded: spool-pending cleared, rc 0" || bad "spool retry ok: rc $rc $log"
 run --needed; [ "$rc" = 1 ] && ok "--needed: nothing left after the spool retry -> 1" || bad "--needed after spool rc $rc"
+# 12b. the spool retry failed and spool-pending could not be recorded (verifier probe: no
+#      marker, --apply-spool exit 1): the run still fails and says so on the console and journal
+reset; touch "$spoolpending"; SPOOL_RC=1 SPOOL_NOMARK=1 run
+grep -qx 'passwords --apply-spool' <<< "$log" && [ ! -e "$spoolpending" ] && [ "$rc" != 0 ] \
+    && ok "spool retry failed without a marker: rc != 0" || bad "spool retry without a marker: rc $rc $log"
+grep -q 'database scripts failed.*could not be recorded' <<< "$out" \
+    && grep -q '^logger .*database scripts failed.*could not be recorded' <<< "$log" \
+    && ok "spool retry failed without a marker: console and journal say so" \
+    || bad "spool retry without a marker: no message: $out"
 
 # 10. tlania-security not installed: passwords only
 reset; touch "$pending"; rm -f "$tmp/bin/fwconfig"; run

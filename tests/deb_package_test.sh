@@ -95,6 +95,8 @@ check "postinst never removes, moves, edits or truncates /etc/tlania.conf (only 
     'code=$(grep -v "^[[:space:]]*#" "$T/ctl/postinst"); grep -q "^ *conf=/etc/tlania.conf$" <<< "$code" && ! grep -qE "\<(rm|mv|sed|truncate|cp)\>.*\\\$conf|(^|[^>])> *\"?\\\$conf" <<< "$code"'
 check "postrm: all cases, purge removes /var/lib/tlania-firstboot" \
     'grep -q "remove|upgrade|failed-upgrade|abort-install|abort-upgrade|disappear" "$T/ctl/postrm" && grep -q "rm -rf /var/lib/tlania-firstboot" "$T/ctl/postrm"'
+check "postrm: purge removes the answers file (plaintext passwords)" \
+    'sed -n "/^ *purge)/,/;;/p" "$T/ctl/postrm" | grep -q "rm -f /etc/tlania-firstboot.answers"'
 check "postrm never removes /etc/tlania.conf" '! grep -v "^[[:space:]]*#" "$T/ctl/postrm" | grep -q "/etc/tlania.conf"'
 check "postrm: spool removed only when empty (rmdir)" \
     'grep -q "rmdir /var/spool/tlania-mysqldbscripts" "$T/ctl/postrm" && ! grep -q "rm -rf /var/spool" "$T/ctl/postrm"'

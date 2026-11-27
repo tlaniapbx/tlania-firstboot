@@ -927,8 +927,8 @@ if (!function_exists('run_first_boot_init')) {
     $savedSpoolDir = $GLOBALS['g_spool']['dir'];
     $GLOBALS['g_spool']['dir'] = $fbSpool;
     $GLOBALS['g_cli_mode'] = TRUE;
-    $calls = array('mariadb' => 0, 'certificate' => 0, 'web' => 0);
-    $webOk = FALSE;
+    $calls = array('mariadb' => 0, 'cyrus' => 0, 'certificate' => 0, 'web' => 0);
+    $webOk = FALSE; $cyrusOk = TRUE;
     $fbSteps = array(
         // as tlania_cli_mysql_passwd(): the password is saved as soon as it is set
         'mariadb' => function () use (&$calls) {
@@ -936,6 +936,7 @@ if (!function_exists('run_first_boot_init')) {
             global $etc;
             return file_put_contents("$etc/tlania.conf", "mysqlrootpwd=Maria.Pw-1\n", FILE_APPEND) !== FALSE;
         },
+        'cyrus' => function () use (&$calls, &$cyrusOk) { $calls['cyrus']++; return $cyrusOk; },
         'certificate' => function () use (&$calls) { $calls['certificate']++; return TRUE; },
         'web' => function () use (&$calls, &$webOk) { $calls['web']++; return $webOk; },
     );
@@ -947,21 +948,21 @@ if (!function_exists('run_first_boot_init')) {
     file_put_contents("$etc/tlania.conf", $jwtLine);
     list($r, $o) = $fbRun();
     $k = load_keys();
-    check($r === FALSE && $calls === array('mariadb' => 1, 'certificate' => 1, 'web' => 1),
+    check($r === FALSE && $calls === array('mariadb' => 1, 'cyrus' => 1, 'certificate' => 1, 'web' => 1),
         'first boot: a failing web password step fails the run after MariaDB and the certificate ran');
     check(isset($k['mysqlrootpwd']) && $k['mysqlrootpwd'] === 'Maria.Pw-1',
         'first boot: the MariaDB root password stays saved after the later failure');
     check(is_file($fbState) && (fileperms($fbState) & 0777) === 0600,
         'first boot: the step state is kept (mode 0600) while a step is missing');
     $st = is_file($fbState) ? file($fbState, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : array();
-    check(in_array('certificate', $st) && !in_array('web', $st),
+    check(in_array('cyrus', $st) && in_array('certificate', $st) && !in_array('web', $st),
         'first boot: the state records the certificate as done and the web password as missing: '.implode(',', $st));
     // 2. re-run: resumes, MariaDB not asked or changed, certificate skipped, web completed
     $webOk = TRUE;
     list($r, $o) = $fbRun();
     $k = load_keys();
     check($r === TRUE, 'first boot re-run: completes the missing step (TRUE)');
-    check($calls['mariadb'] === 1 && $calls['certificate'] === 1 && $calls['web'] === 2,
+    check($calls['mariadb'] === 1 && $calls['cyrus'] === 1 && $calls['certificate'] === 1 && $calls['web'] === 2,
         'first boot re-run: only the web password step runs again (MariaDB and certificate skipped): '.json_encode($calls));
     check(strpos($o, 'already present') === FALSE && stripos($o, 'resum') !== FALSE,
         'first boot re-run: says it resumes, not "already present": '.trim($o));
@@ -970,21 +971,45 @@ if (!function_exists('run_first_boot_init')) {
     // 3. a third run: complete -> "already present" (NULL: exit 0), nothing runs
     list($r, $o) = $fbRun();
     check($r === NULL && strpos($o, 'Password configuration already present.') !== FALSE
-        && $calls === array('mariadb' => 1, 'certificate' => 1, 'web' => 2),
+        && $calls === array('mariadb' => 1, 'cyrus' => 1, 'certificate' => 1, 'web' => 2),
         'first boot complete: "already present" (exit 0) and no step runs');
     // 4. a system configured before this state existed (no state file): complete
     file_put_contents("$etc/tlania.conf", "mysqlrootpwd=$ROOTPW\n");
     list($r, $o) = $fbRun();
     check($r === NULL && $calls['web'] === 2, 'configured system without step state: "already present"');
     // 5. every step recorded (the final unlink did not happen): complete as well
-    file_put_contents($fbState, "certificate\nweb\n"); chmod($fbState, 0600);
+    file_put_contents($fbState, "cyrus\ncertificate\nweb\n"); chmod($fbState, 0600);
     list($r, $o) = $fbRun();
     check($r === NULL && $calls['web'] === 2, 'every step recorded: "already present"');
     // 6. stopped right after MariaDB (state empty): the certificate and the web password run
     file_put_contents($fbState, ''); chmod($fbState, 0600);
     list($r, $o) = $fbRun();
-    check($r === TRUE && $calls === array('mariadb' => 1, 'certificate' => 2, 'web' => 3) && !file_exists($fbState),
-        'stopped after MariaDB: certificate and web password completed, MariaDB not asked: '.json_encode($calls));
+    check($r === TRUE && $calls === array('mariadb' => 1, 'cyrus' => 2, 'certificate' => 2, 'web' => 3) && !file_exists($fbState),
+        'stopped after MariaDB: Cyrus, certificate and web password completed, MariaDB not asked: '.json_encode($calls));
+    // 6b. the Cyrus admin password (saslpasswd2) fails right after the MariaDB password was saved
+    // (verifier probe p1.php "cyrus"). Before: the state stayed empty, the Cyrus step was part of
+    // the MariaDB step, and every later run skipped it: the Cyrus account was never created.
+    file_put_contents("$etc/tlania.conf", $jwtLine); @unlink($fbState);
+    $calls = array('mariadb' => 0, 'cyrus' => 0, 'certificate' => 0, 'web' => 0);
+    $cyrusOk = FALSE;
+    ob_start(); $r = run_first_boot_init($fbSteps); $o = ob_get_clean();
+    $st = is_file($fbState) ? file($fbState, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : array('(none)');
+    check($r === FALSE && $calls === array('mariadb' => 1, 'cyrus' => 1, 'certificate' => 0, 'web' => 0)
+        && isset(load_keys()['mysqlrootpwd']) && is_file($fbState) && !in_array('cyrus', $st),
+        'first boot: a failing Cyrus step fails the run after the MariaDB password was saved, state kept without cyrus: '
+        .json_encode($calls).' state='.implode(',', $st));
+    $cyrusOk = TRUE;
+    ob_start(); $r = run_first_boot_init($fbSteps); $o = ob_get_clean();
+    check($r === TRUE && $calls === array('mariadb' => 1, 'cyrus' => 2, 'certificate' => 1, 'web' => 1)
+        && !file_exists($fbState) && strpos($o, 'already present') === FALSE,
+        'first boot re-run after a Cyrus failure: Cyrus retried (MariaDB not), then the rest: '.json_encode($calls).' '.trim($o));
+    ob_start(); $r = run_first_boot_init($fbSteps); $o = ob_get_clean();
+    check($r === NULL && $calls['cyrus'] === 2, 'first boot after the Cyrus retry: "already present"');
+    // a state of 5.0.0.17 (no cyrus line): the Cyrus step runs again on the resume
+    file_put_contents($fbState, "certificate\n"); chmod($fbState, 0600);
+    ob_start(); $r = run_first_boot_init($fbSteps); $o = ob_get_clean();
+    check($r === TRUE && $calls['cyrus'] === 3 && $calls['certificate'] === 1 && $calls['web'] === 2,
+        'state without a cyrus line: the Cyrus step is completed on the resume: '.json_encode($calls));
     // 7. the state cannot be recorded: nothing is changed (MariaDB not touched), FALSE
     file_put_contents("$etc/tlania.conf", $jwtLine);
     $GLOBALS['g_firstboot']['state'] = "$scratch/no-such-dir/init-steps";
@@ -1001,14 +1026,21 @@ $cliBody = preg_match('/function action_cliPasswords\(\$opt\)\s*\{(.*?)\n\}/s', 
 $initBody = preg_match('/function action_initPasswords\(\$opt\)\s*\{(.*?)\n\}/s', $src, $m) ? $m[1] : '';
 check(strpos($cliBody, 'run_first_boot_init(') !== FALSE && strpos($initBody, 'run_first_boot_init(') !== FALSE,
     '--cli init and --init run the first boot through run_first_boot_init()');
-check(preg_match("/'mariadb'\\s*=> 'tlania_prompt_mysql_passwd'/", $initBody) === 1
+check(strpos($initBody, "'mariadb'") !== FALSE && strpos($initBody, 'tlania_prompt_mysql_passwd(FALSE)') !== FALSE
     && strpos($initBody, 'tlania_prompt_web_passwd(FALSE)') !== FALSE,
     '--init: the MariaDB dialog is a step of its own (skipped on a resume), the web dialog another');
+// the Cyrus admin password is a step of its own in both callers, with the saved MariaDB password
+check(strpos($cliBody, "'cyrus'") !== FALSE && strpos($initBody, "'cyrus'") !== FALSE
+    && strpos($cliBody, 'tlania_cli_mysql_passwd($sMariaDB, FALSE)') !== FALSE,
+    '--cli init and --init: the Cyrus password is a resumable step, not part of the MariaDB step');
+$cyFn = preg_match('/function first_boot_cyrus_passwd\(\)\s*\{(.*?)\n\}/s', $src, $m) ? $m[1] : '';
+check(strpos($cyFn, "mysqlrootpwd") !== FALSE && strpos($cyFn, 'set_cyrus_password(') !== FALSE,
+    'first boot Cyrus step: saslpasswd2 with the MariaDB root password saved in /etc/tlania.conf');
 // the real --cli init in a child process: MariaDB password set, certificate done, web password
 // missing (the database is unreachable here: port 1). Before: "already present", exit 0.
 $fbE2e = "$scratch/fb-e2e"; mkdir($fbE2e, 0700);
 file_put_contents("$fbE2e/tlania.conf", $jwtLine."mysqlrootpwd=Maria.Pw-1\n");
-file_put_contents("$fbE2e/init-steps", "certificate\n"); chmod("$fbE2e/init-steps", 0600);
+file_put_contents("$fbE2e/init-steps", "cyrus\ncertificate\n"); chmod("$fbE2e/init-steps", 0600);
 mkdir("$fbE2e/spool", 0700);
 file_put_contents("$scratch/ap-fb.php", str_replace(array('/usr/bin/systemctl', 'mysql:host=localhost'),
     array($ctlOk, 'mysql:host=127.0.0.1;port=1'), $src));
