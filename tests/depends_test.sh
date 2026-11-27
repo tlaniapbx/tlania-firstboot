@@ -2,7 +2,8 @@
 # Every program the first boot runs is installed by the package (T17.3; EL10 finding: the RPM
 # ran openssl without requiring it). The commands are extracted from the three scripts:
 #  - tlania-firstboot, generate_self_signed.sh: every simple command of the shell syntax tree
-#    (shfmt --to-json; heredoc bodies and strings are not commands), plus the absolute paths
+#    (shfmt --to-json; heredoc bodies and strings are not commands) and the program after the
+#    "--" of runuser, plus the absolute paths
 #    the scripts default to (TLANIA_*:-/usr/sbin/amportal);
 #  - tlania-admin-passwords: the PHP tokens of system(), exec(), passthru(), popen(),
 #    shell_exec() and proc_open() (not methods such as PDO's $db->exec()): first word of every
@@ -62,6 +63,10 @@ shell_cmds() { # file
     shfmt --to-json < "$f" | jq -r '.. | objects | select(.Type == "CallExpr") | .Args[0].Parts[0]
         | select(.Type == "Lit") | .Value' \
         | grep -vxF -f <(printf '%s\n' $funcs) | grep -v '^platform_'
+    # the program runuser runs as another user (runuser -u asterisk -- sqlite3 ...)
+    shfmt --to-json < "$f" | jq -r '.. | objects | select(.Type == "CallExpr")
+        | [(.Args // [])[] | (.Parts // [])[0] | select(. != null and .Type == "Lit") | .Value] as $a
+        | select($a[0] == "runuser") | ($a | index("--")) as $i | select($i != null) | $a[$i + 1] // empty'
     # absolute program paths a variable defaults to
     grep -oE ':-/[A-Za-z0-9_./+-]+\}' "$f" | sed 's/^:-//; s/}$//' \
         | grep -E '/(s?bin|libexec|privileged|framework)/' || true

@@ -321,6 +321,69 @@ if ($haveFn) {
     check($r['md5_password'] === md5('Second.Pass'), 'admin is a portknock user: md5_password = md5(password)');
 }
 
+// ------------------------------------- bases SQLite: nunca se crean (el script corre como root)
+// acl.db e iptables.db pertenecen a asterisk en /var/www/db; una ausente no se crea (quedaría
+// vacía y propiedad de root) y un symlink no se sigue.
+$target = "$scratch/acl-target.db";
+if ($haveFn) {
+    copy($old, $target);
+    symlink($target, "$scratch/acl-link.db");
+}
+class FakeMysqlSth
+{
+    public function execute($a = NULL) { return TRUE; }
+    public function fetchAll($m = NULL, $c = NULL) { return array(); }
+    public function fetch($m = NULL) { return array('N' => 1); }
+    public function closeCursor() { return TRUE; }
+}
+class FakeMysql
+{
+    public function prepare($q) { return new FakeMysqlSth(); }
+    public function exec($q) { return 0; }
+}
+if (!function_exists('phase2_cond_updates')) {
+    check(FALSE, 'phase2_cond_updates() exists');
+} else {
+    $GLOBALS['g_cli_mode'] = TRUE;
+    $nocreate = function ($path) {
+        $up = array('t' => array('sqlite' => array(array($path, 'UPDATE acl_user SET md5_password = ?', array('x'))),
+            'mysql' => NULL, 'file' => NULL));
+        ob_start();
+        $ok = @phase2_cond_updates($up, new FakeMysql(), 'pw');
+        ob_end_clean();
+        return $ok;
+    };
+    $gone = "$scratch/gone.db";
+    $ok = $nocreate($gone);
+    clearstatcache();
+    check($ok === FALSE && !file_exists($gone), 'phase2: a missing sqlite database fails and is not created');
+    $before = md5_file($target);
+    $ok = $nocreate("$scratch/acl-link.db");
+    check($ok === FALSE && md5_file($target) === $before, 'phase2: a symlinked sqlite database is not followed');
+    $ok = $nocreate($old);
+    $r = acl_admin_row($old);
+    check($ok === TRUE && $r['md5_password'] === 'x', 'phase2: an existing sqlite database is updated');
+    // acl.db ausente o symlink: la actualización de la contraseña web falla con claridad (el paso
+    // web se reintenta) en lugar de crear la base o darse por hecha
+    if ($haveFn) {
+        $missing = "$scratch/missing-acl.db";
+        $up = array('t' => array('sqlite' => acl_admin_password_updates('Web.Pass_1', $missing, "$scratch/no-iptables.db"),
+            'mysql' => NULL, 'file' => NULL));
+        ob_start();
+        $ok = @phase2_cond_updates($up, new FakeMysql(), 'pw');
+        ob_end_clean();
+        clearstatcache();
+        check($ok === FALSE && !file_exists($missing), 'missing acl.db: web password update fails, acl.db not created');
+        $up = array('t' => array('sqlite' => acl_admin_password_updates('Web.Pass_1', "$scratch/acl-link.db", "$scratch/no-iptables.db"),
+            'mysql' => NULL, 'file' => NULL));
+        ob_start();
+        $ok = @phase2_cond_updates($up, new FakeMysql(), 'pw');
+        ob_end_clean();
+        check($ok === FALSE && md5_file($target) === $before, 'symlinked acl.db: web password update fails, target untouched');
+    }
+    $GLOBALS['g_cli_mode'] = FALSE;
+}
+
 // ------------------------------------- contraseñas de --cli desde el entorno
 // --cli init|change toman las contraseñas de TLANIA_MARIADB_PASSWORD y
 // TLANIA_ADMIN_PASSWORD cuando no se pasan como argumentos (argv se muestra en ps)

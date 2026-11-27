@@ -91,7 +91,12 @@ printf '#!/bin/bash\necho "amportal $*" >> "$LOG"\n' > "$tmp/bin/amportal"
 # stty: -g prints a saved state; NO_TTY=1 simulates a console that is not a terminal
 printf '#!/bin/bash\n[ -n "${NO_TTY:-}" ] && exit 1\necho "stty $*" >> "$LOG"\n[ "$1" = -g ] && echo SAVED:STATE\nexit 0\n' \
     > "$tmp/bin/stty"
+# runuser: logs argv and runs the command after "--" (sqlite3 runs as asterisk, never as root)
+printf '#!/bin/bash\necho "runuser $*" >> "$LOG"\nwhile [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' \
+    > "$tmp/bin/runuser"
 chmod +x "$tmp/bin/"*
+# iptables.db exists (the tlania-security package creates it); case 13 removes it
+touch "$tmp/iptables.db"
 # firewall-cmd: only logs (the first boot no longer waits for firewalld, case 6 asserts it)
 printf '#!/bin/bash\necho "firewall-cmd $*" >> "$LOG"\necho running\n' > "$tmp/bin/firewall-cmd"
 chmod +x "$tmp/bin/firewall-cmd"
@@ -390,6 +395,31 @@ grep -q 'database scripts failed.*could not be recorded' <<< "$out" \
     && grep -q '^logger .*database scripts failed.*could not be recorded' <<< "$log" \
     && ok "spool retry failed without a marker: console and journal say so" \
     || bad "spool retry without a marker: no message: $out"
+
+# 13. the firewall flags are written with sqlite3 as asterisk, never as root
+reset; touch "$fwpending"; run
+grep -qx 'runuser -u asterisk -- sqlite3 '"$tmp"'/iptables.db UPDATE tmp_execute SET first_time = 0' <<< "$log" \
+    && grep -qx 'runuser -u asterisk -- sqlite3 '"$tmp"'/iptables.db UPDATE tmp_execute SET exec_in_sys = 1' <<< "$log" \
+    && ! grep -q '^runuser' <<< "$(grep -v 'runuser -u asterisk -- sqlite3 ' <<< "$log")" \
+    && [ "$(grep -c '^sqlite3 ' <<< "$log")" = "$(grep -c '^runuser -u asterisk -- sqlite3 ' <<< "$log")" ] \
+    && ok "sqlite3 runs as asterisk (runuser -u asterisk --)" || bad "sqlite3 not run as asterisk: $log"
+
+# 13a. iptables.db missing: never created by sqlite3 (it would be root-owned), the firewall is
+#      left unchanged (no guard, no load) and the step is retried on the next boot
+rm -f "$tmp/iptables.db"
+reset; touch "$fwpending"; run
+[ ! -e "$tmp/iptables.db" ] && ! grep -q 'sqlite3' <<< "$log" && ok "missing iptables.db: sqlite3 not run, not created" \
+    || bad "missing iptables.db: $log"
+[ "$rc" != 0 ] && [ -e "$fwpending" ] && ! grep -q '^nft\|fwconfig --load\|enable tlania-firewall' <<< "$log" \
+    && grep -q 'iptables.db is missing' <<< "$out" \
+    && ok "missing iptables.db: firewall unchanged, retried on the next boot, reported" || bad "missing iptables.db: rc $rc $out $log"
+
+# 13b. iptables.db is a symlink: not followed
+ln -s "$tmp/elsewhere.db" "$tmp/iptables.db"; touch "$tmp/elsewhere.db"
+reset; touch "$fwpending"; run
+! grep -q 'sqlite3' <<< "$log" && [ "$rc" != 0 ] && [ -e "$fwpending" ] && ok "symlinked iptables.db: sqlite3 not run" \
+    || bad "symlinked iptables.db: rc $rc $log"
+rm -f "$tmp/iptables.db" "$tmp/elsewhere.db"; touch "$tmp/iptables.db"
 
 # 10. tlania-security not installed: passwords only
 reset; touch "$pending"; rm -f "$tmp/bin/fwconfig"; run

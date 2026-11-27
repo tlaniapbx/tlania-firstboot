@@ -1,3 +1,19 @@
+tlania-firstboot (5.0.0.19) trixie; urgency=medium
+
+  * tlania-firstboot never creates iptables.db: the firewall flags
+    (tmp_execute) are written with sqlite3 as asterisk (runuser -u asterisk
+    --) and only when /var/www/db/iptables.db is a regular file, not a
+    symlink. As root, sqlite3 created a missing database empty and owned by
+    root. A missing database leaves the firewall unchanged and the step is
+    retried on the next boot.
+  * tlania-admin-passwords opens the SQLite databases (acl.db, iptables.db)
+    read/write without create (Pdo\Sqlite OPEN_READWRITE, PDO::SQLITE_*
+    before PHP 8.4) and only when they are non-empty regular files, not
+    symlinks. A missing acl.db is no longer created root-owned: the web admin
+    password update fails clearly and the first boot retries the step.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 12:58:10 +0000
+
 tlania-firstboot (5.0.0.18) trixie; urgency=medium
 
   * tlania-admin-passwords --init and --cli init: the Cyrus admin password

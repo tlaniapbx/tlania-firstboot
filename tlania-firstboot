@@ -132,26 +132,40 @@ stop_firewalld() {
     systemctl stop firewalld.service >/dev/null 2>&1 && systemctl disable firewalld.service >/dev/null 2>&1
 }
 
+# iptables.db is a regular file (not a symlink), created by the tlania-security package as
+# asterisk: this script runs as root and a plain sqlite3 would create a missing one root-owned.
+iptables_db_ok() { [ -f "$IPTABLES_DB" ] && [ ! -L "$IPTABLES_DB" ]; }
+
+# <sql>: runs on iptables.db as asterisk; never creates the database
+iptables_sql() {
+    iptables_db_ok || return 1
+    runuser -u asterisk -- sqlite3 "$IPTABLES_DB" "$1"
+}
+
 activate_firewall() {
     if [ ! -x "$FWCONFIG" ]; then
         log "tlania-security is not installed: firewall unchanged"
         return 0
     fi
     "$FWCONFIG" --isactive >/dev/null 2>&1 && return 0
+    if ! iptables_db_ok; then
+        log "$IPTABLES_DB is missing or not a regular file: firewall unchanged, retried on the next boot"
+        return 1
+    fi
     log "activating the Tlania firewall"
     if ! guard_ruleset | nft -f -; then
         log "cannot install the temporary nftables guard: firewall unchanged, retried on the next boot"
         return 1
     fi
-    if sqlite3 "$IPTABLES_DB" "UPDATE tmp_execute SET first_time = 0" && stop_firewalld \
+    if iptables_sql "UPDATE tmp_execute SET first_time = 0" && stop_firewalld \
         && "$FWCONFIG" --load && "$FWCONFIG" --isactive >/dev/null 2>&1; then
-        sqlite3 "$IPTABLES_DB" "UPDATE tmp_execute SET exec_in_sys = 1"
+        iptables_sql "UPDATE tmp_execute SET exec_in_sys = 1"
         systemctl enable tlania-firewall.service >/dev/null 2>&1
         nft delete table $GUARD
         start_fail2ban
         return 0
     fi
-    sqlite3 "$IPTABLES_DB" "UPDATE tmp_execute SET first_time = 1"
+    iptables_sql "UPDATE tmp_execute SET first_time = 1"
     # never keep the guard: it would refuse every new connection (SSH, web, SIP) on every boot
     nft delete table $GUARD
     log "the Tlania firewall could not be activated: no packet filter until the next boot (Security > Firewall)"
