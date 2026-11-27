@@ -134,6 +134,9 @@ putenv("PATH=$bin");
 write_stub("$scratch/change-language-stub", "$scratch/change-language-stub.log");
 $GLOBALS['g_language'] = array('lang_file' => "$scratch/ipbx.lang",
     'change_language' => "$scratch/change-language-stub");
+// the spool lock (tlania-module-sync's), the retry marker and the console stay in the scratch
+$GLOBALS['g_spool'] = array('dir' => $spool, 'lock' => "$scratch/modules/.lock", 'lock_wait' => 2,
+    'pending' => "$scratch/spool-pending", 'console' => "$scratch/console.log");
 
 // ------------------------------------------- 1+2: --cli y el cliente SQL
 $GLOBALS['g_cli_mode'] = TRUE;
@@ -648,7 +651,7 @@ if (!function_exists('action_installTlaniaPBX')) {
     putenv('AMP_RC');
 }
 // --cli init (answers file of first boot) does the first-boot work of --init too
-$cliInit = substr($src, strpos($src, 'case "init":'), 1500);
+$cliInit = substr($src, strpos($src, 'case "init":'), 2000);
 check(strpos($src, "'post_install_amp' => '/usr/libexec/tlaniapbx/post-install-amp'") !== FALSE,
     'the post-install-amp runner of tlaniaPBX is /usr/libexec/tlaniapbx/post-install-amp');
 check(strpos($cliInit, 'action_installTlaniaPBX(') !== FALSE, '--cli init runs the deferred install_amp');
@@ -745,6 +748,102 @@ if (!function_exists('action_cliLanguage') || !function_exists('cli_install_lang
     @unlink($cl);
     $GLOBALS['g_cli_mode'] = FALSE;
 }
+
+// ------- spool: a failing script never stops the later ones; the first boot retries it
+// 02-asteriskuser-password.sql fails (the client exits 1); a later .sql and the webmail .sh
+// still run and leave the spool; the failed one stays, apply_updatesql() returns FALSE and
+// says which script failed on the console; record_spool_result() keeps spool-pending.
+$GLOBALS['g_cli_mode'] = TRUE;
+$failBin = "$scratch/bin-fail";
+mkdir($failBin, 0700);
+file_put_contents("$failBin/mariadb", "#!/bin/sh\n/usr/bin/cat > /dev/null\necho 'ERROR 1045 access denied' >&2\nexit 1\n");
+chmod("$failBin/mariadb", 0755);
+$ran = "$scratch/webmail-ran";
+file_put_contents("$spool/02-asteriskuser-password.sql", "GRANT x;\n");
+file_put_contents("$spool/10-later.sql", "SELECT 1;\n");
+file_put_contents("$spool/roundcubedb_webmail.sh", "touch ".escapeshellarg($ran)."\nexit 0\n");
+@unlink("$scratch/console.log");
+putenv("PATH=$failBin:/usr/bin:/bin");
+ob_start(); $ret = apply_updatesql($spool); ob_end_clean();
+putenv("PATH=$bin");
+$console = read_log("$scratch/console.log");
+check($ret === FALSE, 'spool: a failing script makes apply_updatesql() return FALSE');
+check(file_exists($ran), 'spool: a later shell script still runs after a failed .sql');
+check(!file_exists("$spool/roundcubedb_webmail.sh"), 'spool: the later script that succeeded leaves the spool');
+check(file_exists("$spool/02-asteriskuser-password.sql"), 'spool: the failed script stays in the spool');
+check(file_exists("$spool/10-later.sql"), 'spool: a later .sql that failed too stays (same failing client)');
+check(strpos($console, "$spool/02-asteriskuser-password.sql") !== FALSE && strpos($console, 'failed') !== FALSE,
+    'spool: the console names the failed script: '.trim($console));
+@unlink("$spool/10-later.sql");
+// a later .sql runs once the client works again: the failed one only blocks itself
+file_put_contents("$spool/02-asteriskuser-password.sql", "GRANT x;\n");
+$sh = "$spool/zz-ok.sh"; file_put_contents($sh, "exit 0\n");
+$bad = "$spool/03-bad.sh"; file_put_contents($bad, "echo broken; exit 7\n");
+putenv("PATH=$bin:/usr/bin:/bin");
+ob_start(); $ret = apply_updatesql($spool); ob_end_clean();
+putenv("PATH=$bin");
+check($ret === FALSE && file_exists($bad) && !file_exists($sh) && !file_exists("$spool/02-asteriskuser-password.sql"),
+    'spool: a failing .sh stays, the .sql and the later .sh are applied and removed');
+@unlink($bad);
+
+// record_spool_result(): the retry state of the first boot
+@unlink("$scratch/spool-pending");
+if (!function_exists('record_spool_result')) {
+    check(FALSE, 'record_spool_result() exists');
+} else {
+    ob_start(); $r = record_spool_result(FALSE); ob_end_clean();
+    check($r === TRUE && file_exists("$scratch/spool-pending"),
+        'spool: a failure leaves spool-pending so the next boot retries');
+    check(strpos(read_log("$scratch/console.log"), 'next boot') !== FALSE,
+        'spool: the console says the next boot retries');
+    ob_start(); $r = record_spool_result(TRUE); ob_end_clean();
+    check($r === TRUE && !file_exists("$scratch/spool-pending"), 'spool: success clears spool-pending');
+    $GLOBALS['g_spool']['pending'] = "$scratch/no-such-dir/spool-pending";
+    ob_start(); $r = record_spool_result(FALSE); ob_end_clean();
+    check($r === FALSE, 'spool: a failure that cannot be recorded fails the caller');
+    $GLOBALS['g_spool']['pending'] = "$scratch/spool-pending";
+}
+// both first-boot callers record the result; --apply-spool retries without any dialog
+$src = file_get_contents($SCRIPT);
+$cliBody = preg_match('/function action_cliPasswords\(\$opt\)\s*\{(.*?)\n\}/s', $src, $m) ? $m[1] : '';
+$initBody = preg_match('/function action_initPasswords\(\$opt\)\s*\{(.*?)\n\}/s', $src, $m) ? $m[1] : '';
+check(strpos($cliBody, 'if (!record_spool_result(apply_updatesql())) return FALSE;') !== FALSE,
+    '--cli init records the spool result (spool-pending) and fails when it cannot');
+check(strpos($initBody, 'if (!record_spool_result(apply_updatesql())) return FALSE;') !== FALSE,
+    '--init records the spool result (spool-pending) and fails when it cannot');
+check(!preg_match('/^\s*apply_updatesql\(\);/m', $src), 'no caller ignores the result of apply_updatesql()');
+check(strpos($src, "'apply-spool'") !== FALSE && strpos($src, "case '--apply-spool':") !== FALSE,
+    '--apply-spool option (the first-boot retry)');
+check(strpos($src, "'/var/lib/tlania/modules/.lock'") !== FALSE
+    && strpos($src, "'/var/lib/tlania-firstboot/spool-pending'") !== FALSE,
+    'spool: the lock of tlania-module-sync and the first-boot marker are the installed paths');
+
+// the lock of tlania-module-sync: while another holder has it, no script runs
+$held = "$spool/held.sh"; $heldRan = "$scratch/held-ran";
+file_put_contents($held, "touch ".escapeshellarg($heldRan)."\nexit 0\n");
+@mkdir("$scratch/modules", 0700);
+$lk = fopen("$scratch/modules/.lock", 'a');
+flock($lk, LOCK_EX);
+$GLOBALS['g_spool']['lock_wait'] = 1;
+@unlink("$scratch/console.log");
+putenv("PATH=$bin:/usr/bin:/bin");
+$t0 = microtime(TRUE);
+ob_start(); $ret = apply_updatesql($spool); ob_end_clean();
+$waited = microtime(TRUE) - $t0;
+check($ret === FALSE && !file_exists($heldRan) && file_exists($held),
+    'lock: while tlania-module-sync holds the lock no spool script runs (FALSE)');
+check($waited >= 0.9, 'lock: it waits for the lock before giving up');
+check(strpos(read_log("$scratch/console.log"), 'lock') !== FALSE, 'lock: the console says the lock was held');
+flock($lk, LOCK_UN); fclose($lk);
+ob_start(); $ret = apply_updatesql($spool); ob_end_clean();
+putenv("PATH=$bin");
+check($ret === TRUE && file_exists($heldRan) && !file_exists($held), 'lock: once released the script runs');
+// a missing lock directory is created (as tlania-module-sync does)
+$GLOBALS['g_spool']['lock'] = "$scratch/newdir/modules/.lock";
+ob_start(); $ret = apply_updatesql($spool); ob_end_clean();
+check($ret === TRUE && file_exists("$scratch/newdir/modules/.lock"), 'lock: a missing lock directory is created');
+$GLOBALS['g_spool']['lock'] = "$scratch/modules/.lock";
+$GLOBALS['g_cli_mode'] = FALSE;
 
 // ---------------------------------------------------------------- result
 if ($failures == 0) {

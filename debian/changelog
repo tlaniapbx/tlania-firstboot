@@ -1,3 +1,19 @@
+tlania-firstboot (5.0.0.15) trixie; urgency=medium
+
+  * First boot: a failing database script of /var/spool/tlania-mysqldbscripts
+    (e.g. 02-asteriskuser-password.sql) no longer stops the later ones (e.g.
+    roundcubedb_webmail.sh, webmail without its database) nor is it lost:
+    apply_updatesql() runs every script, removes the ones that succeed, keeps
+    and reports on the console the ones that fail, and returns failure.
+    --init and --cli init record it in /var/lib/tlania-firstboot/spool-pending
+    (they fail when it cannot be recorded); tlania-firstboot.service runs while
+    the marker exists and the next boot retries only the spool with the new
+    tlania-admin-passwords --apply-spool (no dialog, no password asked again).
+    The spool is applied under the lock of tlania-module-sync
+    (/var/lib/tlania/modules/.lock), which consumes the same spool.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 10:41:08 +0000
+
 tlania-firstboot (5.0.0.14) trixie; urgency=medium
 
   * Maintainer is the official project identity (FX-51); Homepage, Vcs and

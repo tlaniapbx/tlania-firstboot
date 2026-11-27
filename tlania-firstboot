@@ -25,12 +25,18 @@
 #     The guard table is removed on success and on failure (left in place it would refuse
 #     every new connection, SSH included, on every boot); a failed load is retried on the
 #     next boot.
-# Each step keeps its own marker until it succeeds (pending -> firewall-pending -> none), so a
-# later boot retries only the step that failed.
+#  3. A database script of /var/spool/tlania-mysqldbscripts that failed during step 1 stays in
+#     the spool and tlania-admin-passwords leaves /var/lib/tlania-firstboot/spool-pending: the
+#     run fails and says so on the console, and the next boot retries only the spool
+#     (tlania-admin-passwords --apply-spool, no dialog), until it is applied.
+# Each step keeps its own marker until it succeeds (pending -> firewall-pending -> none;
+# spool-pending), so a later boot retries only the step that failed.
 set -u
 ANSWERS=${TLANIA_FIRSTBOOT_ANSWERS:-/etc/tlania-firstboot.answers}
 PENDING=${TLANIA_FIRSTBOOT_PENDING:-/var/lib/tlania-firstboot/pending}
 FW_PENDING=${TLANIA_FIRSTBOOT_FW_PENDING:-/var/lib/tlania-firstboot/firewall-pending}
+# created and cleared by tlania-admin-passwords (record_spool_result)
+SPOOL_PENDING=${TLANIA_FIRSTBOOT_SPOOL_PENDING:-/var/lib/tlania-firstboot/spool-pending}
 INSTALLAMP=${TLANIA_INSTALLAMP_MARKER:-/installamp}
 # same counter and limit as action_installTlaniaPBX() in tlania-admin-passwords
 INSTALLAMP_ATTEMPTS=${TLANIA_INSTALLAMP_ATTEMPTS:-/var/lib/tlania-firstboot/installamp-attempts}
@@ -158,7 +164,7 @@ first_boot_done() {
 }
 
 if [ "${1:-}" = --needed ]; then
-    [ -e "$PENDING" ] || [ -e "$FW_PENDING" ] && exit 0
+    [ -e "$PENDING" ] || [ -e "$FW_PENDING" ] || [ -e "$SPOOL_PENDING" ] && exit 0
     installamp_due && exit 0
     exit 1
 fi
@@ -171,6 +177,9 @@ TTY_STATE=$(stty -g 2>/dev/null) && stty -echo 2>/dev/null
 trap '[ -n "${TTY_STATE:-}" ] && stty "$TTY_STATE" 2>/dev/null; dmesg -E 2>/dev/null' EXIT
 
 rc=0
+# a spool failure of an earlier boot is retried once per boot, never right after this boot's
+# password step left it
+spool_due=0; [ -e "$SPOOL_PENDING" ] && spool_due=1
 if [ -e "$PENDING" ] || [ -e "$INSTALLAMP" ]; then
     set_passwords
     rc=$?
@@ -180,8 +189,18 @@ if [ -e "$PENDING" ] || [ -e "$INSTALLAMP" ]; then
         if touch "$FW_PENDING"; then rm -f "$PENDING"; else rc=1; fi
     fi
 fi
+if [ $spool_due -eq 1 ] && [ -e "$SPOOL_PENDING" ]; then
+    log "retrying the database scripts left in /var/spool/tlania-mysqldbscripts"
+    "$ADMIN_PASSWORDS" --apply-spool
+fi
 if [ $rc -eq 0 ] && [ -e "$FW_PENDING" ]; then
     if activate_firewall; then rm -f "$FW_PENDING"; else rc=1; fi
 fi
+# the spool retry needs no password: the answers file does not wait for it
 [ $rc -eq 0 ] && first_boot_done
+if [ -e "$SPOOL_PENDING" ]; then
+    log "database scripts failed (kept in /var/spool/tlania-mysqldbscripts, see the messages" \
+        "above): retried on the next boot, or run tlania-admin-passwords --apply-spool"
+    rc=1
+fi
 exit $rc

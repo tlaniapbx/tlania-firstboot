@@ -24,6 +24,7 @@ unit=$(cat "$unitf" 2>/dev/null)
 
 check "unit files in the repository" '[ -n "$unit" ] && [ -f "$reloadf" ]'
 check "runs also for the firewall step alone" 'grep -qx "ConditionPathExists=|/var/lib/tlania-firstboot/firewall-pending" <<< "$unit"'
+check "runs also for a failed spool script alone (spool-pending)" 'grep -qx "ConditionPathExists=|/var/lib/tlania-firstboot/spool-pending" <<< "$unit"'
 check "skipped when nothing is due (ExecCondition --needed)" 'grep -qx "ExecCondition=/usr/libexec/tlania-firstboot/tlania-firstboot --needed" <<< "$unit"'
 check "oneshot" 'grep -qx "Type=oneshot" <<< "$unit"'
 check "runs the packaged script" 'grep -qx "ExecStart=/usr/libexec/tlania-firstboot/tlania-firstboot" <<< "$unit"'

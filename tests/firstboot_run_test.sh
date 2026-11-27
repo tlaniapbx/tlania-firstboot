@@ -58,6 +58,13 @@ echo "env maria=${TLANIA_MARIADB_PASSWORD-<unset>} admin=${TLANIA_ADMIN_PASSWORD
 # as action_installTlaniaPBX(): a successful install_amp removes /installamp; after 3 failures
 # (installamp-attempts) it is not run and the marker stays
 n=$(cat "$TLANIA_INSTALLAMP_ATTEMPTS" 2>/dev/null); [ "${PW_RC:-0}" = 0 ] && [ "${n:-0}" -lt 3 ] && rm -f "$TLANIA_INSTALLAMP_MARKER"
+# SPOOL_FAIL=1: init sets the passwords but a spool script fails (spool-pending recorded);
+# --apply-spool (the retry) clears spool-pending when SPOOL_RC is 0, as record_spool_result()
+if [ "${1:-}" = --apply-spool ]; then
+    [ "${SPOOL_RC:-0}" = 0 ] && rm -f "$TLANIA_FIRSTBOOT_SPOOL_PENDING"
+    exit "${SPOOL_RC:-0}"
+fi
+[ "${PW_RC:-0}" = 0 ] && [ -n "${SPOOL_FAIL:-}" ] && touch "$TLANIA_FIRSTBOOT_SPOOL_PENDING"
 exit "${PW_RC:-0}"
 EOF
 # --isactive: active once --load succeeded (FW_ACTIVE_RC forces it); FW_LOAD_INACTIVE: --load
@@ -88,20 +95,20 @@ printf '#!/bin/bash\necho "firewall-cmd $*" >> "$LOG"\necho running\n' > "$tmp/b
 chmod +x "$tmp/bin/firewall-cmd"
 
 answers=$tmp/etc/answers; pending=$tmp/lib/pending; fwpending=$tmp/lib/firewall-pending
-installamp=$tmp/installamp; attempts=$tmp/lib/installamp-attempts
+installamp=$tmp/installamp; attempts=$tmp/lib/installamp-attempts; spoolpending=$tmp/lib/spool-pending
 mkdir -p "$tmp/etc"
 run() { # [arguments of tlania-firstboot]
     : > "$tmp/log"; rm -f "$tmp/fw-loaded"
     out=$(LOG="$tmp/log" FW_STATE="$tmp/fw-loaded" PATH="$tmp/bin:$PATH" TLANIA_FIRSTBOOT_ANSWERS="$answers" \
         TLANIA_FIRSTBOOT_PENDING="$pending" TLANIA_FIRSTBOOT_FW_PENDING="$fwpending" \
-        TLANIA_INSTALLAMP_MARKER="$installamp" TLANIA_INSTALLAMP_ATTEMPTS="$attempts" \
+        TLANIA_FIRSTBOOT_SPOOL_PENDING="$spoolpending" TLANIA_INSTALLAMP_MARKER="$installamp" TLANIA_INSTALLAMP_ATTEMPTS="$attempts" \
         TLANIA_ADMIN_PASSWORDS="$tmp/bin/admin-passwords" \
         TLANIA_FWCONFIG="$tmp/bin/fwconfig" TLANIA_IPTABLES_DB="$tmp/iptables.db" \
         TLANIA_AMPORTAL="$tmp/bin/amportal" bash "$script" "$@" 2>&1 < /dev/null)
     rc=$?
     log=$(cat "$tmp/log")
 }
-reset() { rm -f "$pending" "$fwpending" "$installamp" "$attempts"; }
+reset() { rm -f "$pending" "$fwpending" "$installamp" "$attempts" "$spoolpending"; }
 answers_file() { # <mode>
     printf 'TLANIA_MARIADB_PASSWORD=Maria.Pw-1\r\nTLANIA_ADMIN_PASSWORD=Admin Pw_2\n' > "$answers"
     chmod "$1" "$answers"
@@ -331,6 +338,32 @@ reset; answers_file 600; touch "$pending" "$installamp"; echo 3 > "$attempts"; r
 # 11e. a deferred install_amp still due keeps the file even though passwords and firewall are done
 reset; answers_file 600; touch "$installamp"; echo 1 > "$attempts"; PW_RC=1 run
 answers_intact && ok "install_amp still due: answers file kept" || bad "install_amp due: answers lost"
+
+# 12. a spool script failed during the password step (spool-pending): the passwords and the
+#     firewall are done (never asked again), the run fails and says so on the console, and
+#     the next boot retries only the spool (tlania-admin-passwords --apply-spool)
+reset; answers_file 600; touch "$pending"; SPOOL_FAIL=1 run
+[ "$rc" != 0 ] && [ ! -e "$pending" ] && [ ! -e "$fwpending" ] && [ -e "$spoolpending" ] \
+    && ok "spool failed: run fails, passwords and firewall done, spool-pending kept" \
+    || bad "spool failed: rc $rc pending=$([ -e "$pending" ] && echo y) fw=$([ -e "$fwpending" ] && echo y) spool=$([ -e "$spoolpending" ] && echo y)"
+grep -q 'fwconfig --load' <<< "$log" && ok "spool failed: the firewall is still activated" || bad "spool failed: no firewall: $log"
+grep -qx 'passwords --apply-spool' <<< "$log" && bad "spool failed: retried in the same pass: $log" \
+    || ok "spool failed: not retried in the same pass"
+grep -q 'database scripts.*next boot' <<< "$out" && grep -q '^logger .*database scripts' <<< "$log" \
+    && ok "spool failed: console and journal say the next boot retries" || bad "spool failed: no message: $out"
+[ ! -e "$answers" ] && ok "spool failed: answers file removed (the retry needs no password)" \
+    || bad "spool failed: answers file kept"
+run --needed; [ "$rc" = 0 ] && ok "--needed: spool-pending -> 0" || bad "--needed spool-pending rc $rc"
+SPOOL_RC=1 run
+grep -qx 'passwords --apply-spool' <<< "$log" && ! grep -q 'passwords --init\|passwords --cli' <<< "$log" \
+    && ! grep -q 'fwconfig' <<< "$log" && ok "spool retry: only --apply-spool, no dialogs, firewall untouched" \
+    || bad "spool retry: $log"
+[ "$rc" != 0 ] && [ -e "$spoolpending" ] && grep -q 'database scripts.*next boot' <<< "$out" \
+    && ok "spool retry failed: rc != 0, spool-pending kept, reported" || bad "spool retry failed: rc $rc $out"
+run
+[ "$rc" = 0 ] && [ ! -e "$spoolpending" ] && grep -qx 'passwords --apply-spool' <<< "$log" \
+    && ok "spool retry succeeded: spool-pending cleared, rc 0" || bad "spool retry ok: rc $rc $log"
+run --needed; [ "$rc" = 1 ] && ok "--needed: nothing left after the spool retry -> 1" || bad "--needed after spool rc $rc"
 
 # 10. tlania-security not installed: passwords only
 reset; touch "$pending"; rm -f "$tmp/bin/fwconfig"; run

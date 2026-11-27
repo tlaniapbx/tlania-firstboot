@@ -5,6 +5,8 @@ Description=Tlania first boot setup (passwords, firewall, deferred TlaniaPBX ins
 # tlaniaPBX package; ExecCondition skips it once install_amp failed 3 times (left to the admin).
 ConditionPathExists=|/var/lib/tlania-firstboot/pending
 ConditionPathExists=|/var/lib/tlania-firstboot/firewall-pending
+# a database script of the spool that failed (retried with tlania-admin-passwords --apply-spool)
+ConditionPathExists=|/var/lib/tlania-firstboot/spool-pending
 ConditionPathExists=|/installamp
 # The dialogs run on tty1 before its login prompt (as initial-setup does). A "chvt 2" made
 # logind start a getty on tty2 whose vhangup killed this service (SIGHUP) before any dialog.
