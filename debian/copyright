@@ -21,3 +21,17 @@ License: GPL-3.0-or-later
  .
  On Debian systems, the complete text of the GNU General Public License
  version 3 can be found in /usr/share/common-licenses/GPL-3.
+
+Files: tlania-admin-passwords
+Copyright: 2006 Palosanto Solutions S. A.
+           2023 Issabel Foundation
+           The Initial Developer of the Original Code is PaloSanto Solutions
+           2026 Evert Daniel Romero Garrido (modifications)
+License: GPL-2.0-only
+ The contents of this file are subject to the General Public License
+ (GPL) Version 2 (the "License"); you may not use this file except in
+ compliance with the License. You may obtain a copy of the License at
+ http://www.opensource.org/licenses/gpl-license.php
+ .
+ On Debian systems, the complete text of the GNU General Public License
+ version 2 can be found in /usr/share/common-licenses/GPL-2.
