@@ -12,7 +12,7 @@ tlania-firstboot (5.0.0.19) trixie; urgency=medium
     symlinks. A missing acl.db is no longer created root-owned: the web admin
     password update fails clearly and the first boot retries the step.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 12:58:10 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Fri, 27 Nov 2026 12:58:10 +0000
 
 tlania-firstboot (5.0.0.18) trixie; urgency=medium
 
@@ -32,7 +32,7 @@ tlania-firstboot (5.0.0.18) trixie; urgency=medium
   * purge removes /etc/tlania-firstboot.answers (MariaDB root and web admin
     passwords in plain text); remove keeps it, as before.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 11:15:43 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Fri, 27 Nov 2026 11:15:43 +0000
 
 tlania-firstboot (5.0.0.17) trixie; urgency=medium
 
@@ -50,7 +50,7 @@ tlania-firstboot (5.0.0.17) trixie; urgency=medium
     (exit 0) only once every step is done. A web password step that cannot
     reach MariaDB now fails cleanly instead of with a PHP fatal error.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 10:57:48 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Fri, 27 Nov 2026 10:57:48 +0000
 
 tlania-firstboot (5.0.0.16) trixie; urgency=medium
 
@@ -63,7 +63,7 @@ tlania-firstboot (5.0.0.16) trixie; urgency=medium
     tlania-firstboot.service reported success. "Password configuration already
     present." still exits 0 (the first boot is already done).
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 10:48:24 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Fri, 27 Nov 2026 10:48:24 +0000
 
 tlania-firstboot (5.0.0.15) trixie; urgency=medium
 
@@ -79,14 +79,14 @@ tlania-firstboot (5.0.0.15) trixie; urgency=medium
     The spool is applied under the lock of tlania-module-sync
     (/var/lib/tlania/modules/.lock), which consumes the same spool.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 10:41:08 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Fri, 27 Nov 2026 10:41:08 +0000
 
 tlania-firstboot (5.0.0.14) trixie; urgency=medium
 
   * Maintainer is the official project identity (FX-51); Homepage, Vcs and
     Source fields point at github.com/tlaniapbx.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Sun, 22 Nov 2026 23:30:00 -0600
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Sun, 22 Nov 2026 23:30:00 -0600
 
 tlania-firstboot (5.0.0.13) trixie; urgency=medium
 
@@ -98,7 +98,7 @@ tlania-firstboot (5.0.0.13) trixie; urgency=medium
     install_amp --language=es_ES; a configured language is applied as
     chosen. A failure is reported on stderr and does not fail the first boot.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Sun, 22 Nov 2026 23:00:00 -0600
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Sun, 22 Nov 2026 23:00:00 -0600
 
 tlania-firstboot (5.0.0.12) trixie; urgency=medium
 
@@ -107,7 +107,7 @@ tlania-firstboot (5.0.0.12) trixie; urgency=medium
     language of Tlania with the voice of Tania (T15.7); English stays
     selectable. An older tlania-change-language ignores the variable.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Sun, 22 Nov 2026 18:00:00 -0600
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Sun, 22 Nov 2026 18:00:00 -0600
 
 tlania-firstboot (5.0.0.11) trixie; urgency=medium
 
@@ -135,7 +135,7 @@ tlania-firstboot (5.0.0.11) trixie; urgency=medium
     self_signed_test.sh cases, the no-firewalld path as the default case of
     firstboot_run_test.sh, no_patreon_dialog_test.sh reads the built .deb.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Sun, 22 Nov 2026 12:00:00 -0600
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Sun, 22 Nov 2026 12:00:00 -0600
 
 tlania-firstboot (5.0.0.10) trixie; urgency=medium
 
@@ -174,4 +174,4 @@ tlania-firstboot (5.0.0.10) trixie; urgency=medium
     when it is empty. /etc/tlania.conf is never removed (other packages read
     the credentials it holds).
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Sun, 22 Nov 2026 07:40:00 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Sun, 22 Nov 2026 07:40:00 +0000
