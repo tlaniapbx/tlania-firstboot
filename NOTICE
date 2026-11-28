@@ -13,3 +13,12 @@ Nothing was relicensed: every file keeps its original license and copyright head
 License text: LICENSE.
 Third-party components bundled in this repository and their licenses:
 THIRD_PARTY.md.
+
+Note: tlania-admin-passwords keeps its original "(GPL) Version 2" header and is GPL-2.0-only
+(see COPYRIGHT.md); files without a license header have no determined license.
+
+Acknowledgements:
+Tlania PBX builds on the work of the Issabel Foundation, PaloSanto Solutions S.A. (Elastix),
+the FreePBX project and the Asterisk project, and on the third-party components listed in
+THIRD_PARTY.md. Original copyright notices are kept in the files.
+Tlania PBX is an independent open source project based on Issabel 5. It is not affiliated with, sponsored by or endorsed by Issabel Foundation, PaloSanto Solutions, FreePBX, Sangoma, Debian or the other upstream projects.

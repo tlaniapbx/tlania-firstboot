@@ -1,0 +1,66 @@
+version = 1
+
+# REUSE.toml: covers only files that carry no SPDX tag. precedence = "closest": a tag inside
+# a file always wins; this file never overrides a file header. Evidence: COPYRIGHT.md, THIRD_PARTY.md,
+# docs/legal/PROVENANCE.md. LicenseRef-Tlania-Unresolved = license not determined; no license is granted
+# or implied. No license is assigned to a file only because of a repository-level label (NOTICE, README,
+# debian/copyright) or by path: S19 header-text rule (no header -> not assigned).
+
+# media: logo and art have no documented license or author (media incident MED-01)
+[[annotations]]
+path = [
+  "docs/images/cenefa-greca-escalonada-01.webp",
+  "docs/images/tlania-logo.webp",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "NOASSERTION"
+SPDX-License-Identifier = "LicenseRef-Tlania-Unresolved"
+
+# files without header or tag: license not determined; holder not asserted per file (see COPYRIGHT.md, incident register unresolved-licenses.csv)
+[[annotations]]
+path = [
+  ".github/ci/asroot",
+  ".github/ci/deb13.sh",
+  ".github/ci/deps",
+  ".github/ci/siblings",
+  ".github/workflows/deb13.yml",
+  ".gitleaks.toml",
+  "CONTRIBUTING.md",
+  "NOTICE",
+  "README.md",
+  "SECURITY.md",
+  "THIRD_PARTY.md",
+  "amportal-reload.service",
+  "change-passwords",
+  "compat-dbscripts/02-asteriskuser-password.sql",
+  "debian/change-passwords.8",
+  "debian/changelog",
+  "debian/control",
+  "debian/copyright",
+  "debian/rules",
+  "debian/source/format",
+  "debian/tlania-admin-passwords.8",
+  "debian/tlania-firstboot.dirs",
+  "debian/tlania-firstboot.install",
+  "debian/tlania-firstboot.manpages",
+  "debian/tlania-firstboot.postinst",
+  "debian/tlania-firstboot.postrm",
+  "generate_self_signed.sh",
+  "tests/admin_passwords_test.php",
+  "tests/deb_lifecycle_test.sh",
+  "tests/deb_package_test.sh",
+  "tests/depends_test.sh",
+  "tests/firstboot_run_test.sh",
+  "tests/firstboot_unit_test.sh",
+  "tests/no_external_endpoints_test.sh",
+  "tests/no_issabel/keep.txt",
+  "tests/no_issabel/no_issabel_check.py",
+  "tests/no_issabel_test.sh",
+  "tests/no_patreon_dialog_test.sh",
+  "tests/self_signed_test.sh",
+  "tlania-firstboot",
+  "tlania-firstboot.service",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "NOASSERTION"
+SPDX-License-Identifier = "LicenseRef-Tlania-Unresolved"

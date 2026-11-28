@@ -77,7 +77,7 @@ telefonía, las voces de Tania y la distribución completa con su instalador y s
 Licencia
 ----
 
-GPLv2 o posterior. Texto oficial del aviso de licencia:
+La licencia de cada archivo es la que indica su propia cabecera; los archivos sin cabecera tienen licencia sin determinar (`LicenseRef-Tlania-Unresolved` en `REUSE.toml`). `tlania-admin-passwords` conserva su cabecera "(GPL) Version 2" (GPL-2.0-only). Aviso de licencia del programa original, conservado tal cual:
 
 >This program is free software; you can redistribute it and/or
 >modify it under the terms of the GNU General Public License
@@ -93,7 +93,7 @@ GPLv2 o posterior. Texto oficial del aviso de licencia:
 >along with this program; if not, write to the Free Software
 >Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
-Ver también `LICENSE`, `NOTICE` y las cabeceras de cada archivo.
+Ver también `LICENSE`, `NOTICE`, `COPYRIGHT.md`, `docs/legal/PROVENANCE.md` y las cabeceras de cada archivo.
 
 Los componentes de terceros incluidos conservan su propia licencia; la lista completa, con
 sus versiones y licencias, está en `THIRD_PARTY.md`.
