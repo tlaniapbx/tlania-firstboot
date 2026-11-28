@@ -17,6 +17,12 @@ THIRD_PARTY.md.
 Note: tlania-admin-passwords keeps its original "(GPL) Version 2" header and is GPL-2.0-only
 (see COPYRIGHT.md); files without a license header have no determined license.
 
+Per-file license exception: tlania-admin-passwords (lines 29-30 "(GPL) Version 2", SPDX tag
+at line 16) is GPL-2.0-only by its own header, without an "or later" clause. It is a
+separate executable script that tlania-firstboot starts as its own process
+(tlania-firstboot:50); the rest of the package is declared GPL-3.0-or-later. This is
+recorded, not decided: the combination is flagged for legal review.
+
 Acknowledgements:
 Tlania PBX builds on the work of the Issabel Foundation, PaloSanto Solutions S.A. (Elastix),
 the FreePBX project and the Asterisk project, and on the third-party components listed in
