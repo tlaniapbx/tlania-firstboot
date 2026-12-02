@@ -29,9 +29,9 @@
  *    archivo temporal en el mismo directorio + rename(), modo y propietario conservados.
  *
  * Ejecutar: php tests/admin_passwords_test.php
-* Capa de plataforma: el script carga /usr/share/tlania/libs/TlaniaPlatform.class.php;
-* aquí esa ruta se sustituye por el checkout hermano ../tlania-config_helpers (o
-* TLANIA_CONFIG_HELPERS) y los valores se inyectan con $GLOBALS['TLANIA_PLATFORM'].
+ * Capa de plataforma: el script carga /usr/share/tlania/libs/TlaniaPlatform.class.php;
+ * aquí esa ruta se sustituye por el checkout hermano ../tlania-config_helpers (o
+ * TLANIA_CONFIG_HELPERS) y los valores se inyectan con $GLOBALS['TLANIA_PLATFORM'].
  * Opcional: ADMIN_PASSWORDS=/path/to/tlania-admin-passwords para probar otra
  * copia (una copia antigua sin la protección TLANIA_HELPER_NO_MAIN se carga
  * función por función para que sus fallos aparezcan como líneas FAIL).
@@ -703,7 +703,7 @@ if (!function_exists('action_installTlaniaPBX')) {
     // --cli init y --init se detienen (FALSE, salida 1) cuando falla el install_amp diferido: no se aplica
     // ninguna contraseña y tlania-firstboot conserva sus marcadores para el siguiente arranque
     $GLOBALS['langs'] = array('ipbxLang' => 'en');
-    // un token JWT ya presente: no hay nada que guardar (guardar cambia el propietario a asterisk, solo root)
+    // un secreto de firma JWT ya presente: no hay nada que guardar (guardar cambia el propietario a asterisk, solo root)
     $jwt = 'pbxapijwtsecret='.base64_encode(str_repeat('k', 32))."\n";
     file_put_contents("$etc/tlania.conf", $jwt); @unlink("$scratch/mariadb.log"); @unlink($attempts);
     touch($marker); putenv('AMP_RC=1');
