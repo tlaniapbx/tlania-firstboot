@@ -1,19 +1,19 @@
 #!/bin/sh
-# postrm of tlania-firstboot (R4, D40). remove and upgrade keep everything: the markers in
-# /var/lib/tlania-firstboot say whether the first boot still has work. purge removes what
-# this package created: /var/lib/tlania-firstboot (pending, firewall-pending, spool-pending,
-# installamp-attempts, init-steps), the compat SQL it queued, /var/spool/tlania-mysqldbscripts when
-# nothing else is queued there (tlania-dbprocess of tlania-framework queues SQL in it too), and
-# the answers file /etc/tlania-firstboot.answers (MariaDB root and web admin passwords in plain
-# text; tlania-firstboot keeps it until the first boot completes, so remove keeps it too).
-# /etc/tlania.conf is never removed: it holds the MariaDB root password and the other
-# credentials that other packages read. Literal paths only; nothing else is assumed
-# installed (R4).
+# postrm de tlania-firstboot. remove y upgrade conservan todo: los marcadores en
+# /var/lib/tlania-firstboot indican si el primer arranque aún tiene trabajo. purge elimina lo que
+# creó este paquete: /var/lib/tlania-firstboot (pending, firewall-pending, spool-pending,
+# installamp-attempts, init-steps), el SQL de compatibilidad que encoló, /var/spool/tlania-mysqldbscripts cuando
+# no hay nada más en cola (tlania-dbprocess de tlania-framework también encola SQL ahí), y
+# el archivo de respuestas /etc/tlania-firstboot.answers (contraseñas de root de MariaDB y del administrador web en texto
+# plano; tlania-firstboot lo conserva hasta que termina el primer arranque, así que remove también lo conserva).
+# /etc/tlania.conf nunca se elimina: contiene la contraseña de root de MariaDB y las demás
+# credenciales que leen otros paquetes. Solo rutas literales; no se asume que haya nada más
+# instalado.
 set -e
 
 case "$1" in
     purge)
-        # R7: only the override this package added (root 0700)
+        # solo la excepción que agregó este paquete (root 0700)
         if dpkg-statoverride --list /var/lib/tlania-firstboot 2>/dev/null | grep -q '^root root 0\?700 '; then
             dpkg-statoverride --remove /var/lib/tlania-firstboot
         fi

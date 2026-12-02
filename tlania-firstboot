@@ -1,49 +1,49 @@
 #!/bin/bash
 #
-# tlania-firstboot: first boot step of a Tlania system, run by tlania-firstboot.service on
-# tty1 while there is something to do (--needed, its ExecCondition): passwords not set yet
-# (/var/lib/tlania-firstboot/pending, created by the package), the firewall step left over
-# (/var/lib/tlania-firstboot/firewall-pending) or install_amp deferred by the tlaniaPBX package
-# (/installamp) and not yet abandoned.
+# tlania-firstboot: paso de primer arranque de un sistema Tlania, ejecutado por tlania-firstboot.service en
+# tty1 mientras haya algo por hacer (--needed, su ExecCondition): contraseñas aún sin asignar
+# (/var/lib/tlania-firstboot/pending, creado por el paquete), el paso del firewall pendiente
+# (/var/lib/tlania-firstboot/firewall-pending) o install_amp diferido por el paquete tlaniaPBX
+# (/installamp) y todavía no abandonado.
 #
-#  1. tlania-admin-passwords runs the deferred install_amp and sets the MariaDB root and web
-#     admin passwords: with the dialogs (--init) or, when the answers file exists, without
-#     them (--cli init). The answers file (/etc/tlania-firstboot.answers, owned by root,
-#     mode 0600, lines TLANIA_MARIADB_PASSWORD=... and TLANIA_ADMIN_PASSWORD=...) is kept
-#     until the first boot completes (no marker left, or only an abandoned /installamp) and
-#     removed then (purge of the package removes it too), so a failed step or a power loss
-#     resumes unattended from the same answers on the next boot; an unsafe or incomplete file
-#     is removed unused. The passwords travel in the environment of tlania-admin-passwords
-#     only, never in argv or in this script's output. tlania-admin-passwords records the steps
-#     after the MariaDB root password (/var/lib/tlania-firstboot/init-steps): a step that
-#     failed (the Cyrus admin password, the web admin password) fails the run, pending and the answers file stay, and the next boot completes only the
-#     missing steps (the MariaDB password is not changed again). A failed
-#     install_amp fails the step (no password set); after 3 failed install_amp runs
-#     (installamp-attempts) it is no longer run at boot and /installamp stays for the admin.
-#  2. On a first boot the Tlania firewall (nftables table inet tlania, tlania-security) is
-#     activated, as Security > Firewall > Activate FireWall does. A temporary guard table
-#     (established traffic and loopback only) filters until the rules are loaded and verified.
-#     fwconfig --load refuses to load the rules while firewalld runs, so an active
-#     firewalld.service (not installed by Debian; EL heritage) is stopped and disabled first.
-#     The guard table is removed on success and on failure (left in place it would refuse
-#     every new connection, SSH included, on every boot); a failed load is retried on the
-#     next boot.
-#  3. A database script of /var/spool/tlania-mysqldbscripts that failed during step 1 stays in
-#     the spool and tlania-admin-passwords leaves /var/lib/tlania-firstboot/spool-pending: the
-#     run fails and says so on the console, and the next boot retries only the spool
-#     (tlania-admin-passwords --apply-spool, no dialog), until it is applied. A retry that fails
-#     without leaving spool-pending (the marker could not be recorded) fails the run as well
-#     and says so on the console and in the journal.
-# Each step keeps its own marker until it succeeds (pending -> firewall-pending -> none;
-# spool-pending), so a later boot retries only the step that failed.
+#  1. tlania-admin-passwords ejecuta el install_amp diferido y asigna las contraseñas de root de MariaDB y del
+#     administrador web: con los diálogos (--init) o, cuando existe el archivo de respuestas, sin
+#     ellos (--cli init). El archivo de respuestas (/etc/tlania-firstboot.answers, propiedad de root,
+#     modo 0600, líneas TLANIA_MARIADB_PASSWORD=... y TLANIA_ADMIN_PASSWORD=...) se conserva
+#     hasta que termina el primer arranque (no queda ningún marcador, o solo un /installamp abandonado) y
+#     se elimina entonces (purge del paquete también lo elimina), de modo que un paso fallido o un corte de energía
+#     se reanuda sin supervisión con las mismas respuestas en el siguiente arranque; un archivo inseguro o incompleto
+#     se elimina sin usarlo. Las contraseñas viajan solo en el entorno de tlania-admin-passwords,
+#     nunca en argv ni en la salida de este script. tlania-admin-passwords registra los pasos
+#     posteriores a la contraseña de root de MariaDB (/var/lib/tlania-firstboot/init-steps): un paso que
+#     falló (la contraseña de administrador de Cyrus, la contraseña del administrador web) hace fallar la ejecución, pending y el archivo de respuestas permanecen, y el siguiente arranque completa solo los
+#     pasos faltantes (la contraseña de MariaDB no se cambia de nuevo). Un install_amp
+#     fallido hace fallar el paso (no se asigna ninguna contraseña); tras 3 ejecuciones fallidas de install_amp
+#     (installamp-attempts) ya no se ejecuta en el arranque y /installamp queda para el administrador.
+#  2. En un primer arranque se activa el firewall de Tlania (tabla nftables inet tlania, tlania-security),
+#     como hace Seguridad > Firewall > Activar firewall. Una tabla de resguardo temporal
+#     (solo tráfico establecido y loopback) filtra hasta que las reglas se cargan y verifican.
+#     fwconfig --load se niega a cargar las reglas mientras firewalld está en ejecución, así que un
+#     firewalld.service activo (Debian no lo instala; herencia de EL) se detiene y deshabilita primero.
+#     La tabla de resguardo se elimina tanto al tener éxito como al fallar (si se dejara, rechazaría
+#     toda conexión nueva, SSH incluido, en cada arranque); una carga fallida se reintenta en el
+#     siguiente arranque.
+#  3. Un script de base de datos de /var/spool/tlania-mysqldbscripts que falló durante el paso 1 permanece en
+#     el spool y tlania-admin-passwords deja /var/lib/tlania-firstboot/spool-pending: la
+#     ejecución falla y lo indica en la consola, y el siguiente arranque reintenta solo el spool
+#     (tlania-admin-passwords --apply-spool, sin diálogo), hasta que se aplique. Un reintento que falla
+#     sin dejar spool-pending (no se pudo registrar el marcador) también hace fallar la ejecución
+#     y lo indica en la consola y en el journal.
+# Cada paso conserva su propio marcador hasta que tiene éxito (pending -> firewall-pending -> ninguno;
+# spool-pending), de modo que un arranque posterior reintenta solo el paso que falló.
 set -u
 ANSWERS=${TLANIA_FIRSTBOOT_ANSWERS:-/etc/tlania-firstboot.answers}
 PENDING=${TLANIA_FIRSTBOOT_PENDING:-/var/lib/tlania-firstboot/pending}
 FW_PENDING=${TLANIA_FIRSTBOOT_FW_PENDING:-/var/lib/tlania-firstboot/firewall-pending}
-# created and cleared by tlania-admin-passwords (record_spool_result)
+# lo crea y lo borra tlania-admin-passwords (record_spool_result)
 SPOOL_PENDING=${TLANIA_FIRSTBOOT_SPOOL_PENDING:-/var/lib/tlania-firstboot/spool-pending}
 INSTALLAMP=${TLANIA_INSTALLAMP_MARKER:-/installamp}
-# same counter and limit as action_installTlaniaPBX() in tlania-admin-passwords
+# mismo contador y límite que action_installTlaniaPBX() en tlania-admin-passwords
 INSTALLAMP_ATTEMPTS=${TLANIA_INSTALLAMP_ATTEMPTS:-/var/lib/tlania-firstboot/installamp-attempts}
 INSTALLAMP_MAX=3
 GUARD='inet tlania_firstboot_guard'
@@ -52,11 +52,11 @@ FWCONFIG=${TLANIA_FWCONFIG:-/usr/share/tlania/privileged/fwconfig}
 IPTABLES_DB=${TLANIA_IPTABLES_DB:-/var/www/db/iptables.db}
 AMPORTAL=${TLANIA_AMPORTAL:-/usr/sbin/amportal}
 
-# to the console (tty1) and to the journal
+# a la consola (tty1) y al journal
 log() { echo "tlania-firstboot: $*"; logger -t tlania-firstboot -- "$*" >/dev/null 2>&1; return 0; }
 
-# 0 when the deferred install_amp is still to be tried at boot; --quiet does not log the
-# abandoned case
+# 0 cuando el install_amp diferido aún debe intentarse en el arranque; --quiet no registra el
+# caso abandonado
 installamp_due() {
     [ -e "$INSTALLAMP" ] || return 1
     local n=0
@@ -69,9 +69,9 @@ installamp_due() {
     return 1
 }
 
-# Sets MARIADB_PW and ADMIN_PW from the answers file, which stays in place (removed by
-# first_boot_done once nothing is left to do). Returns 1 (dialogs) when there is no usable
-# file; an unsafe or incomplete file is removed without being used.
+# Asigna MARIADB_PW y ADMIN_PW a partir del archivo de respuestas, que permanece en su lugar (lo elimina
+# first_boot_done cuando ya no queda nada por hacer). Devuelve 1 (diálogos) cuando no hay un
+# archivo utilizable; un archivo inseguro o incompleto se elimina sin usarlo.
 read_answers() {
     MARIADB_PW=; ADMIN_PW=
     [ -e "$ANSWERS" ] || [ -L "$ANSWERS" ] || return 1
@@ -111,14 +111,14 @@ set_passwords() {
 }
 
 start_fail2ban() {
-    # with the EL fail2ban-firewalld packaging fail2ban.service is PartOf=firewalld.service:
-    # stopping firewalld stops it too
+    # con el empaquetado fail2ban-firewalld de EL, fail2ban.service es PartOf=firewalld.service:
+    # detener firewalld lo detiene también
     systemctl -q is-enabled fail2ban.service 2>/dev/null && systemctl start fail2ban.service >/dev/null 2>&1
     return 0
 }
 
-# Temporary filter while the Tlania rules load: only established traffic
-# and loopback; a separate table, so neither firewalld nor fwconfig touches it.
+# Filtro temporal mientras se cargan las reglas de Tlania: solo tráfico establecido
+# y loopback; es una tabla aparte, así que ni firewalld ni fwconfig la tocan.
 guard_ruleset() {
     printf '%s\n' "add table $GUARD" "delete table $GUARD" "table $GUARD {" \
         "    chain input { type filter hook input priority filter - 10; policy drop;" \
@@ -126,17 +126,17 @@ guard_ruleset() {
         "    chain forward { type filter hook forward priority filter - 10; policy drop; }" "}"
 }
 
-# An active firewalld.service is stopped and disabled; a missing or inactive one is left alone.
+# Un firewalld.service activo se detiene y deshabilita; uno ausente o inactivo se deja como está.
 stop_firewalld() {
     systemctl -q is-active firewalld.service 2>/dev/null || return 0
     systemctl stop firewalld.service >/dev/null 2>&1 && systemctl disable firewalld.service >/dev/null 2>&1
 }
 
-# iptables.db is a regular file (not a symlink), created by the tlania-security package as
-# asterisk: this script runs as root and a plain sqlite3 would create a missing one root-owned.
+# iptables.db es un archivo regular (no un enlace simbólico), creado por el paquete tlania-security como
+# asterisk: este script se ejecuta como root y un sqlite3 simple crearía uno inexistente con propietario root.
 iptables_db_ok() { [ -f "$IPTABLES_DB" ] && [ ! -L "$IPTABLES_DB" ]; }
 
-# <sql>: runs on iptables.db as asterisk; never creates the database
+# <sql>: se ejecuta sobre iptables.db como asterisk; nunca crea la base de datos
 iptables_sql() {
     iptables_db_ok || return 1
     runuser -u asterisk -- sqlite3 "$IPTABLES_DB" "$1"
@@ -166,15 +166,15 @@ activate_firewall() {
         return 0
     fi
     iptables_sql "UPDATE tmp_execute SET first_time = 1"
-    # never keep the guard: it would refuse every new connection (SSH, web, SIP) on every boot
+    # nunca conservar la tabla de resguardo: rechazaría toda conexión nueva (SSH, web, SIP) en cada arranque
     nft delete table $GUARD
     log "the Tlania firewall could not be activated: no packet filter until the next boot (Security > Firewall)"
     start_fail2ban
     return 1
 }
 
-# The first boot is complete when no step is left for a boot: then the answers file, which
-# holds the passwords, is removed.
+# El primer arranque termina cuando ya no queda ningún paso para un arranque: entonces se elimina el
+# archivo de respuestas, que contiene las contraseñas.
 first_boot_done() {
     [ -e "$PENDING" ] || [ -e "$FW_PENDING" ] || installamp_due --quiet && return 0
     [ -e "$ANSWERS" ] || [ -L "$ANSWERS" ] || return 0
@@ -189,22 +189,22 @@ if [ "${1:-}" = --needed ]; then
 fi
 
 dmesg -D 2>/dev/null
-# keys typed while no dialog is open are not echoed on tty1 (a password could show in a corner
-# of the screen, F3); dialog(1) sets its own terminal modes while a dialog is open. The saved
-# state comes back on exit. Without a terminal (stty fails) nothing changes.
+# las teclas pulsadas mientras no hay un diálogo abierto no se muestran en tty1 (una contraseña podría verse en una esquina
+# de la pantalla); dialog(1) define sus propios modos de terminal mientras hay un diálogo abierto. El estado
+# guardado se restaura al salir. Sin terminal (stty falla) no cambia nada.
 TTY_STATE=$(stty -g 2>/dev/null) && stty -echo 2>/dev/null
 trap '[ -n "${TTY_STATE:-}" ] && stty "$TTY_STATE" 2>/dev/null; dmesg -E 2>/dev/null' EXIT
 
 rc=0
-# a spool failure of an earlier boot is retried once per boot, never right after this boot's
-# password step left it
+# un fallo del spool de un arranque anterior se reintenta una vez por arranque, nunca justo después de que el
+# paso de contraseñas de este arranque lo dejó
 spool_due=0; [ -e "$SPOOL_PENDING" ] && spool_due=1
 spool_rc=0
 if [ -e "$PENDING" ] || [ -e "$INSTALLAMP" ]; then
     set_passwords
     rc=$?
     [ -x "$AMPORTAL" ] && "$AMPORTAL" chown >/dev/null 2>&1
-    # passwords set: from now on a boot retries only the firewall step
+    # contraseñas asignadas: a partir de ahora un arranque reintenta solo el paso del firewall
     if [ $rc -eq 0 ] && [ -e "$PENDING" ]; then
         if touch "$FW_PENDING"; then rm -f "$PENDING"; else rc=1; fi
     fi
@@ -217,15 +217,15 @@ fi
 if [ $rc -eq 0 ] && [ -e "$FW_PENDING" ]; then
     if activate_firewall; then rm -f "$FW_PENDING"; else rc=1; fi
 fi
-# the spool retry needs no password: the answers file does not wait for it
+# el reintento del spool no necesita contraseña: el archivo de respuestas no espera por él
 [ $rc -eq 0 ] && first_boot_done
 if [ -e "$SPOOL_PENDING" ]; then
     log "database scripts failed (kept in /var/spool/tlania-mysqldbscripts, see the messages" \
         "above): retried on the next boot, or run tlania-admin-passwords --apply-spool"
     rc=1
 elif [ $spool_rc -ne 0 ]; then
-    # the retry failed and spool-pending could not be recorded (record_spool_result): no
-    # retry on the next boot, so the admin must run it
+    # el reintento falló y no se pudo registrar spool-pending (record_spool_result): no habrá
+    # reintento en el siguiente arranque, así que el administrador debe ejecutarlo
     log "database scripts failed and the failure could not be recorded in $SPOOL_PENDING" \
         "(kept in /var/spool/tlania-mysqldbscripts, see the messages above): not retried on the" \
         "next boot, run tlania-admin-passwords --apply-spool"

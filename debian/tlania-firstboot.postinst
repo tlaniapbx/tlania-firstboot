@@ -1,25 +1,25 @@
 #!/bin/sh
-# postinst of tlania-firstboot (R4, R6, R8; T15.4b): the RPM %post and %posttrans.
-# configure, on install ($2 empty) and on upgrade ($2 = old version):
-#  - /etc/tlania.conf (credentials other packages read) is created empty, root:root 0600,
-#    when missing. An existing file is never rewritten: the default "cyrususerpwd=tlania"
-#    line is appended only when the file has no cyrususerpwd, as the RPM did (on install
-#    only when MariaDB already has its system database; on upgrade always);
-#  - /var/lib/tlania-firstboot/pending is set while /etc/tlania.conf has no mysqlrootpwd=:
-#    the next boot asks the passwords. A configured system never gets it back;
-#  - the compat SQL (grants of asteriskuser) while MariaDB has no asteriskcdrdb database.
-#    The data directory is the one mariadbd reports (its compiled default plus /etc/mysql),
-#    not a literal path; unknown -> treated as missing (the SQL only grants, so running it
-#    twice is harmless). Only the first boot applies the spool (tlania-admin-passwords
-#    --init), so the SQL is queued in /var/spool/tlania-mysqldbscripts only while the first
-#    boot is pending (F5). On a configured system it is applied now through the root
-#    unix_socket of Debian's MariaDB (no password, nothing in argv) when the server answers,
-#    and otherwise reported; neither case fails the package. The spool is written only when
-#    it is a root-owned directory, and a symlink at the target is replaced, never followed;
-#  - last (the RPM %posttrans): tlania-admin-passwords --drop-implicit-remote-root when
-#    MariaDB answers on the socket of the platform layer. It never fails this script: a
-#    failure is printed and logged to the journal.
-# The units are enabled by dh_installsystemd --no-start (never started here, R8).
+# postinst de tlania-firstboot: equivale al %post y %posttrans del RPM.
+# configure, al instalar ($2 vacío) y al actualizar ($2 = versión anterior):
+#  - /etc/tlania.conf (credenciales que leen otros paquetes) se crea vacío, root:root 0600,
+#    cuando falta. Un archivo existente nunca se reescribe: la línea predeterminada "cyrususerpwd=tlania"
+#    se agrega solo cuando el archivo no tiene cyrususerpwd, como hacía el RPM (al instalar,
+#    solo cuando MariaDB ya tiene su base de datos del sistema; al actualizar, siempre);
+#  - /var/lib/tlania-firstboot/pending se activa mientras /etc/tlania.conf no tenga mysqlrootpwd=:
+#    el siguiente arranque pide las contraseñas. Un sistema ya configurado nunca lo recupera;
+#  - el SQL de compatibilidad (permisos de asteriskuser) mientras MariaDB no tenga la base de datos asteriskcdrdb.
+#    El directorio de datos es el que informa mariadbd (su valor compilado más /etc/mysql),
+#    no una ruta literal; si se desconoce, se trata como inexistente (el SQL solo otorga permisos, así que ejecutarlo
+#    dos veces es inofensivo). Solo el primer arranque aplica el spool (tlania-admin-passwords
+#    --init), así que el SQL se encola en /var/spool/tlania-mysqldbscripts solo mientras el primer
+#    arranque esté pendiente. En un sistema ya configurado se aplica de inmediato mediante el
+#    unix_socket de root de MariaDB en Debian (sin contraseña y sin nada en argv) cuando el servidor responde,
+#    y en caso contrario se informa; ninguno de los dos casos hace fallar el paquete. El spool se escribe solo cuando
+#    es un directorio propiedad de root, y un enlace simbólico en el destino se reemplaza, nunca se sigue;
+#  - al final (el %posttrans del RPM): tlania-admin-passwords --drop-implicit-remote-root cuando
+#    MariaDB responde en el socket de la capa de plataforma. Nunca hace fallar este script: un
+#    fallo se imprime y se registra en el journal.
+# Las unidades las habilita dh_installsystemd --no-start (nunca se inician aquí).
 set -e
 
 conf=/etc/tlania.conf
@@ -27,15 +27,15 @@ state=/var/lib/tlania-firstboot
 spool=/var/spool/tlania-mysqldbscripts
 compat=/usr/share/tlania-firstboot/compat-dbscripts/02-asteriskuser-password.sql
 
-# a message on stderr and in the journal; never fails the script
+# un mensaje en stderr y en el journal; nunca hace fallar el script
 note() {
     echo "tlania-firstboot: $*" >&2
     logger -t tlania-firstboot -- "postinst: $*" 2>/dev/null || true
 }
 
-# Root-safety (L34): the spool is written only when it is a root-owned real directory that
-# nobody else can write, and the target is created fresh (a planted symlink is removed by
-# rm, never followed by install)
+# Seguridad de root: el spool se escribe solo cuando es un directorio real propiedad de root que
+# nadie más puede escribir, y el destino se crea desde cero (un enlace simbólico plantado lo elimina
+# rm, nunca lo sigue install)
 queue_compat_sql() {
     if [ -d "$spool" ] && [ ! -L "$spool" ] && [ "$(stat -c %u "$spool")" = 0 ] \
             && [ -z "$(find "$spool" -maxdepth 0 -perm /022)" ]; then
@@ -46,7 +46,7 @@ queue_compat_sql() {
     fi
 }
 
-# MariaDB data directory as the server sees it; empty when mariadbd cannot tell
+# directorio de datos de MariaDB tal como lo ve el servidor; vacío cuando mariadbd no puede indicarlo
 mariadb_datadir() {
     if command -v mariadbd >/dev/null 2>&1; then
         mariadbd --verbose --help 2>/dev/null | awk '$1 == "datadir" { print $2; exit }'
@@ -61,9 +61,9 @@ case "$1" in
         datadir=$(mariadb_datadir) || datadir=
         datadir=${datadir%/}
 
-        # R7: the state directory holds the first-boot markers, root only as in the RPM
-        # (%dir 0700); dpkg reapplies the override on every unpack. An administrator's
-        # override is kept.
+        # el directorio de estado contiene los marcadores del primer arranque, solo para root como en el RPM
+        # (%dir 0700); dpkg vuelve a aplicar la excepción en cada desempaquetado. Si el administrador
+        # definió una excepción propia, se conserva.
         if ! dpkg-statoverride --list "$state" >/dev/null 2>&1; then
             dpkg-statoverride --update --add root root 0700 "$state"
         fi
@@ -73,7 +73,7 @@ case "$1" in
         fi
         if [ -n "$2" ] || { [ -n "$datadir" ] && [ -d "$datadir/mysql" ]; }; then
             if [ -f "$conf" ] && ! grep -q cyrususerpwd "$conf"; then
-                # a last line without its newline is completed first
+                # primero se completa una última línea sin salto de línea
                 if [ -s "$conf" ] && [ -n "$(tail -c 1 "$conf")" ]; then
                     echo >> "$conf"
                 fi
