@@ -18,27 +18,27 @@
 #
 # SPDX-FileCopyrightText: 2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>
 # SPDX-License-Identifier: GPL-2.0-or-later
-# shellcheck disable=SC2016  # check() evaluates its condition text later, in eval
-# tlania-firstboot.service and amportal-reload.service are shipped files (before, %post
-# wrote them with heredocs and they belonged to no package; a SysV script and a chkconfig
-# fallback existed too).
-# The first boot dialogs must use the console they own: "chvt 2" made logind start a getty
-# on tty2 whose vhangup killed the service (SIGHUP) before any password dialog appeared.
-# The unit runs only while there is something to do: passwords not set yet (pending marker)
-# or install_amp deferred by the tlaniaPBX package (/installamp), or the firewall step left
-# over (firewall-pending); ExecCondition (tlania-firstboot --needed) skips it once install_amp
-# was abandoned after 3 failures, so the unit does not run on every boot forever.
-# Debian package (T15.4b, R8, R9): both units ship in the .deb under /usr/lib/systemd/system,
-# are enabled by dh_installsystemd on install and never started by the package (first boot
-# starts them); the step lives in /usr/libexec/tlania-firstboot/ with generate_self_signed.sh;
-# the state markers are created at run time, never shipped.
-# Packages: $TLANIA_DEB_DIR (exported by .github/ci/deb13.sh). Fails, never skips, when unset.
+# shellcheck disable=SC2016  # check() evalúa el texto de su condición más adelante, con eval
+# tlania-firstboot.service y amportal-reload.service son archivos distribuidos (antes, %post
+# los escribía con heredocs y no pertenecían a ningún paquete; también existían un script SysV y un
+# respaldo con chkconfig).
+# Los diálogos del primer arranque deben usar la consola que les pertenece: "chvt 2" hacía que logind iniciara un getty
+# en tty2 cuyo vhangup terminaba el servicio (SIGHUP) antes de que apareciera cualquier diálogo de contraseñas.
+# La unidad se ejecuta solo mientras haya algo por hacer: contraseñas aún sin asignar (marcador pending)
+# o install_amp diferido por el paquete tlaniaPBX (/installamp), o el paso del firewall
+# pendiente (firewall-pending); ExecCondition (tlania-firstboot --needed) la omite cuando install_amp
+# se abandonó tras 3 fallos, para que la unidad no se ejecute en cada arranque para siempre.
+# Paquete Debian: ambas unidades se distribuyen en el .deb bajo /usr/lib/systemd/system,
+# las habilita dh_installsystemd al instalar y el paquete nunca las inicia (el primer arranque
+# las inicia); el paso vive en /usr/libexec/tlania-firstboot/ con generate_self_signed.sh;
+# los marcadores de estado se crean en tiempo de ejecución, nunca se distribuyen.
+# Paquetes: $TLANIA_DEB_DIR (exportada por .github/ci/deb13.sh). Falla, nunca omite, cuando no está definida.
 root=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 unitf=$root/tlania-firstboot.service
 reloadf=$root/amportal-reload.service
 fail=0
 check() { if eval "$2"; then echo "PASS: $1"; else echo "FAIL: $1"; fail=1; fi; }
-# shellcheck disable=SC2034  # used in the check conditions (eval)
+# shellcheck disable=SC2034  # se usa en las condiciones de check (eval)
 unit=$(cat "$unitf" 2>/dev/null)
 
 check "unit files in the repository" '[ -n "$unit" ] && [ -f "$reloadf" ]'
@@ -56,11 +56,11 @@ check "still after mariadb and asterisk" 'grep -q "^After=.*mariadb.service" <<<
 check "kernel messages re-enabled even when the dialogs fail (trap)" 'grep -q "trap .*dmesg -E" "$root/tlania-firstboot" && grep -q "dmesg -D" "$root/tlania-firstboot"'
 check "starts mariadb and asterisk for install_amp (Wants)" 'grep -qx "Wants=mariadb.service asterisk.service" <<< "$unit"'
 check "amportal-reload runs amportal a r" 'grep -qx "ExecStart=/usr/sbin/amportal a r" "$reloadf"'
-# T17.3: amportal a r never races the first boot (passwords, install_amp): ordered after it
+# amportal a r nunca compite con el primer arranque (contraseñas, install_amp): se ordena después de él
 check "amportal-reload waits for the first boot (After=tlania-firstboot.service)" 'grep -qx "After=tlania-firstboot.service" "$reloadf"'
 
-# T14.3b: the unit names stay mariadb.service / asterisk.service on Debian 13; pinned against
-# the platform layer of the sibling checkout ../tlania-config_helpers
+# los nombres de unidad siguen siendo mariadb.service / asterisk.service en Debian 13; se fijan frente a
+# la capa de plataforma del checkout hermano ../tlania-config_helpers
 cfg=${TLANIA_CONFIG_HELPERS:-$root/../tlania-config_helpers}
 if [ -f "$cfg/platform/platform.sh" ] && [ -f "$cfg/platform/platform.d/debian13.conf" ]; then
     # shellcheck source=/dev/null
@@ -74,7 +74,7 @@ else
 fi
 
 
-# --- the built package (dpkg-deb, no spec parsing) ---
+# --- el paquete construido (dpkg-deb, sin analizar un spec) ---
 P=tlania-firstboot
 if [ -z "${TLANIA_DEB_DIR:-}" ]; then
     echo "FAIL: TLANIA_DEB_DIR names the directory of the built packages"; exit 1
@@ -104,7 +104,7 @@ check "state markers are not shipped (pending, firewall-pending, installamp-atte
     '! grep -qE " /var/lib/tlania-firstboot/(pending|firewall-pending|installamp-attempts)$" "$d/list"'
 check "state directory /var/lib/tlania-firstboot shipped, made 0700 by a statoverride in postinst (R7)" \
     '[ -n "$(entry /var/lib/tlania-firstboot)" ] && grep -q "dpkg-statoverride --update --add root root 0700 \"\$state\"" "$d/ctl/postinst"'
-# dh_installsystemd: enabled on install (deb-systemd-helper), never started or restarted
+# dh_installsystemd: habilitada al instalar (deb-systemd-helper), nunca iniciada ni reiniciada
 for u in tlania-firstboot.service amportal-reload.service; do
     check "postinst enables $u (dh_installsystemd)" 'grep -q "deb-systemd-helper enable .$u." "$d/ctl/postinst"'
 done
@@ -112,7 +112,7 @@ check "postinst never starts or restarts a unit (--no-start)" '! grep -q "deb-sy
 check "postrm purges the enable state of both units (dh_installsystemd)" \
     'grep -q "deb-systemd-helper purge .amportal-reload.service. .tlania-firstboot.service." "$d/ctl/postrm"'
 
-# systemd-analyze verify: ExecStart must exist, so point it at stand-ins when not installed
+# systemd-analyze verify: ExecStart debe existir, así que se apunta a sustitutos cuando no está instalado
 if command -v systemd-analyze >/dev/null 2>&1; then
     t=$(mktemp -d)
     printf '#!/bin/sh\n' > "$t/stub"; chmod +x "$t/stub"

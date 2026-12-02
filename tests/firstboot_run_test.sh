@@ -18,29 +18,29 @@
 #
 # SPDX-FileCopyrightText: 2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>
 # SPDX-License-Identifier: GPL-2.0-or-later
-# The first boot step (tlania-firstboot, run by tlania-firstboot.service):
-#  - passwords from the answers file (owner = the account running it, mode 0600) go to
-#    "tlania-admin-passwords --cli init" in the environment only, the file is kept until the
-#    first boot completes (a failed or killed step resumes from it) and removed then, and no
-#    password reaches argv or the output (the journal or the console);
-#  - an unsafe answers file is removed unused and the dialogs (--init) run instead;
-#  - on a first boot (pending marker) the product firewall is activated in the same step, as
-#    Security > Firewall > Activate FireWall does: a temporary nftables guard table holds while
-#    the rules load; if firewalld.service is active (EL heritage, not installed by Debian) it is
-#    stopped and disabled first; the rules are verified (fwconfig --isactive); the guard table
-#    is removed on success and on every failure (it would refuse every new connection on every
-#    boot), and a failed load is retried on the next boot (T14.6);
-#  - the steps are retried separately: once the passwords are set the pending marker gives way
-#    to firewall-pending, so a later boot retries only the firewall (never the dialogs);
-#  - a failed password/install step (non-zero exit) keeps every marker and leaves the firewall
-#    alone;
-#  - --needed (ExecCondition of the unit) says whether there is work: a deferred install_amp
-#    that already failed 3 times (installamp-attempts) is no longer a reason to run;
-#  - console echo is off (stty -echo) while the steps run and the saved state comes back on
-#    exit, so keys typed between the dialogs do not show on tty1 (F3);
-#  - a run only for the deferred install_amp (/installamp, no pending marker: an installed
-#    system) never touches the firewall.
-# Runs the script against stub commands; any user.
+# El paso de primer arranque (tlania-firstboot, ejecutado por tlania-firstboot.service):
+#  - las contraseñas del archivo de respuestas (propietario = la cuenta que lo ejecuta, modo 0600) van a
+#    "tlania-admin-passwords --cli init" solo en el entorno, el archivo se conserva hasta que el
+#    primer arranque termina (un paso fallido o interrumpido se reanuda desde él) y se elimina entonces, y ninguna
+#    contraseña llega a argv ni a la salida (el journal o la consola);
+#  - un archivo de respuestas inseguro se elimina sin usarlo y se ejecutan los diálogos (--init);
+#  - en un primer arranque (marcador pending) el firewall del producto se activa en el mismo paso, como
+#    hace Seguridad > Firewall > Activar firewall: una tabla temporal de resguardo de nftables protege mientras
+#    se cargan las reglas; si firewalld.service está activo (herencia de EL, Debian no lo instala) se
+#    detiene y deshabilita primero; las reglas se verifican (fwconfig --isactive); la tabla de resguardo
+#    se elimina al tener éxito y en cada fallo (rechazaría toda conexión nueva en cada
+#    arranque), y una carga fallida se reintenta en el siguiente arranque;
+#  - los pasos se reintentan por separado: una vez asignadas las contraseñas el marcador pending cede su lugar
+#    a firewall-pending, así que un arranque posterior reintenta solo el firewall (nunca los diálogos);
+#  - un paso de contraseñas/instalación fallido (salida distinta de cero) conserva todos los marcadores y no toca
+#    el firewall;
+#  - --needed (ExecCondition de la unidad) indica si hay trabajo: un install_amp diferido
+#    que ya falló 3 veces (installamp-attempts) deja de ser motivo para ejecutar;
+#  - el eco de la consola se desactiva (stty -echo) mientras se ejecutan los pasos y el estado guardado se restaura
+#    al salir, de modo que las teclas pulsadas entre los diálogos no se muestran en tty1;
+#  - una ejecución solo para el install_amp diferido (/installamp, sin marcador pending: un
+#    sistema instalado) nunca toca el firewall.
+# Ejecuta el script contra comandos simulados; cualquier usuario.
 set -uo pipefail
 root=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 script=$root/tlania-firstboot
@@ -50,14 +50,14 @@ ok()  { pass=$((pass+1)); echo "PASS $*"; }
 bad() { fail=$((fail+1)); echo "FAIL $*"; }
 
 mkdir -p "$tmp/bin" "$tmp/lib"
-# every stub appends "<name> <argv>" to $LOG
+# cada stub agrega "<nombre> <argv>" a $LOG
 for c in sqlite3 dmesg logger; do
     printf '#!/bin/bash\necho "%s $*" >> "$LOG"\nexit 0\n' "$c" > "$tmp/bin/$c"
 done
-# systemctl: by default there is no firewalld package, as on Debian 13 (unit not found: exit 4
-# as systemctl is-active gives for an unknown unit, 5 for the other verbs). The EL heritage
-# code stays (T14.6 kept stop_firewalld), so FIREWALLD=active (installed and running) and
-# FIREWALLD=inactive (installed, not running) remain covered.
+# systemctl: por omisión no hay paquete firewalld, como en Debian 13 (unidad no encontrada: sale con 4,
+# como systemctl is-active para una unidad desconocida, y 5 para los demás verbos). El código de
+# herencia de EL se conserva (stop_firewalld sigue existiendo), así que FIREWALLD=active (instalado y en ejecución) y
+# FIREWALLD=inactive (instalado, sin ejecutar) siguen cubiertos.
 cat > "$tmp/bin/systemctl" <<'EOF'
 #!/bin/bash
 echo "systemctl $*" >> "$LOG"
@@ -88,8 +88,8 @@ fi
 [ "${PW_RC:-0}" = 0 ] && [ -n "${SPOOL_FAIL:-}" ] && touch "$TLANIA_FIRSTBOOT_SPOOL_PENDING"
 exit "${PW_RC:-0}"
 EOF
-# --isactive: active once --load succeeded (FW_ACTIVE_RC forces it); FW_LOAD_INACTIVE: --load
-# exits 0 but the rules are not there
+# --isactive: activo una vez que --load tuvo éxito (FW_ACTIVE_RC lo fuerza); FW_LOAD_INACTIVE: --load
+# sale con 0 pero las reglas no están
 cat > "$tmp/bin/fwconfig" <<'EOF'
 #!/bin/bash
 echo "fwconfig $*" >> "$LOG"
@@ -99,7 +99,7 @@ case $1 in
 esac
 exit 0
 EOF
-# nft: logs argv, and for "-f -" the first table of the ruleset read on stdin; NFT_RC fails it
+# nft: registra argv y, para "-f -", la primera tabla del conjunto de reglas leído por stdin; NFT_RC lo hace fallar
 cat > "$tmp/bin/nft" <<'EOF'
 #!/bin/bash
 if [ "$*" = "-f -" ]; then echo "nft -f - $(grep -o 'table inet [a-z_]* {' | head -1)" >> "$LOG"
@@ -107,23 +107,23 @@ else echo "nft $*" >> "$LOG"; fi
 exit "${NFT_RC:-0}"
 EOF
 printf '#!/bin/bash\necho "amportal $*" >> "$LOG"\n' > "$tmp/bin/amportal"
-# stty: -g prints a saved state; NO_TTY=1 simulates a console that is not a terminal
+# stty: -g imprime un estado guardado; NO_TTY=1 simula una consola que no es un terminal
 printf '#!/bin/bash\n[ -n "${NO_TTY:-}" ] && exit 1\necho "stty $*" >> "$LOG"\n[ "$1" = -g ] && echo SAVED:STATE\nexit 0\n' \
     > "$tmp/bin/stty"
-# runuser: logs argv and runs the command after "--" (sqlite3 runs as asterisk, never as root)
+# runuser: registra argv y ejecuta el comando posterior a "--" (sqlite3 se ejecuta como asterisk, nunca como root)
 printf '#!/bin/bash\necho "runuser $*" >> "$LOG"\nwhile [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' \
     > "$tmp/bin/runuser"
 chmod +x "$tmp/bin/"*
-# iptables.db exists (the tlania-security package creates it); case 13 removes it
+# iptables.db existe (lo crea el paquete tlania-security); el caso 13 lo elimina
 touch "$tmp/iptables.db"
-# firewall-cmd: only logs (the first boot no longer waits for firewalld, case 6 asserts it)
+# firewall-cmd: solo registra (el primer arranque ya no espera a firewalld, el caso 6 lo comprueba)
 printf '#!/bin/bash\necho "firewall-cmd $*" >> "$LOG"\necho running\n' > "$tmp/bin/firewall-cmd"
 chmod +x "$tmp/bin/firewall-cmd"
 
 answers=$tmp/etc/answers; pending=$tmp/lib/pending; fwpending=$tmp/lib/firewall-pending
 installamp=$tmp/installamp; attempts=$tmp/lib/installamp-attempts; spoolpending=$tmp/lib/spool-pending
 mkdir -p "$tmp/etc"
-run() { # [arguments of tlania-firstboot]
+run() { # [argumentos de tlania-firstboot]
     : > "$tmp/log"; rm -f "$tmp/fw-loaded"
     out=$(LOG="$tmp/log" FW_STATE="$tmp/fw-loaded" PATH="$tmp/bin:$PATH" TLANIA_FIRSTBOOT_ANSWERS="$answers" \
         TLANIA_FIRSTBOOT_PENDING="$pending" TLANIA_FIRSTBOOT_FW_PENDING="$fwpending" \
@@ -143,7 +143,7 @@ line_no() { grep -n -x -F -- "$1" <<< "$log" | head -1 | cut -d: -f1; }
 
 [ -f "$script" ] && ok "first boot script exists" || bad "no $script"
 
-# 1. answers file, first boot
+# 1. archivo de respuestas, primer arranque
 reset; answers_file 600; touch "$pending"; run
 [ "$rc" = 0 ] && ok "answers run exits 0" || bad "answers run rc $rc: $out"
 grep -qx 'passwords --cli init' <<< "$log" && ok "tlania-admin-passwords --cli init (no password in argv)" \
@@ -168,7 +168,7 @@ x=$(line_no 'nft delete table inet tlania_firstboot_guard')
     || bad "order wrong:
 $log"
 
-# 1b. EL heritage: an active firewalld is stopped and disabled under the guard, before the load
+# 1b. herencia de EL: un firewalld activo se detiene y deshabilita bajo la tabla de resguardo, antes de la carga
 reset; answers_file 600; touch "$pending"; FIREWALLD=active run
 grep -qx 'systemctl disable firewalld.service' <<< "$log" && ok "active firewalld disabled" || bad "firewalld not disabled"
 p=$(line_no 'passwords --cli init'); g=$(line_no 'nft -f - table inet tlania_firstboot_guard {')
@@ -190,8 +190,8 @@ grep -qx 'systemctl enable tlania-firewall.service' <<< "$log" && ok "tlania-fir
 grep -q '^dmesg -D' <<< "$log" && grep -q '^dmesg -E' <<< "$log" && ok "kernel messages off during the dialogs, back on" \
     || bad "dmesg -D/-E missing"
 
-# F3: keys typed between the dialogs are not echoed on tty1: echo off before the first step,
-# the saved terminal state back on exit
+# las teclas pulsadas entre los diálogos no se muestran en tty1: eco desactivado antes del primer paso,
+# el estado guardado de la terminal se restaura al salir
 st=$(line_no 'stty -g'); off=$(line_no 'stty -echo'); p=$(line_no 'passwords --cli init')
 back=$(line_no 'stty SAVED:STATE')
 [ -n "$st" ] && [ -n "$off" ] && [ -n "$p" ] && [ -n "$back" ] && [ "$st" -lt "$off" ] && [ "$off" -lt "$p" ] \
@@ -204,37 +204,37 @@ reset; touch "$pending"; NO_TTY=1 run
 reset; touch "$pending"; run --needed
 grep -q '^stty' <<< "$log" && bad "--needed touched the terminal" || ok "--needed does not touch the terminal"
 
-# 2. unsafe answers file (group/other readable): removed unused, dialogs instead
+# 2. archivo de respuestas inseguro (legible por grupo/otros): se elimina sin usarlo, se ejecutan los diálogos
 reset; answers_file 644; touch "$pending"; run
 [ ! -e "$answers" ] && ok "unsafe answers file removed" || bad "unsafe answers file left"
 grep -qx 'passwords --init' <<< "$log" && ! grep -q 'Maria' <<< "$log" && ok "unsafe file not used: --init dialogs" \
     || bad "unsafe file used: $log"
 
-# 3. incomplete answers file: removed, dialogs
+# 3. archivo de respuestas incompleto: se elimina, se ejecutan los diálogos
 reset; printf 'TLANIA_ADMIN_PASSWORD=x\n' > "$answers"; chmod 600 "$answers"; touch "$pending"; run
 [ ! -e "$answers" ] && grep -qx 'passwords --init' <<< "$log" && ok "incomplete answers: removed, dialogs" \
     || bad "incomplete answers: $log"
 
-# 4. no answers file: interactive
+# 4. sin archivo de respuestas: interactivo
 reset; touch "$pending"; run
 grep -qx 'passwords --init' <<< "$log" && ok "no answers file: --init dialogs" || bad "no answers: $log"
 
-# 5. passwords fail: pending marker kept, firewall untouched
+# 5. las contraseñas fallan: el marcador pending se conserva, el firewall no se toca
 reset; touch "$pending"; PW_RC=1 run
 [ "$rc" != 0 ] && [ -e "$pending" ] && [ ! -e "$fwpending" ] && ok "failed passwords: rc != 0 and marker kept" \
     || bad "failed passwords: rc $rc"
 grep -q 'fwconfig --load\|firewalld\|^nft' <<< "$log" && bad "firewall changed after a failed password step" \
     || ok "failed passwords: firewall untouched"
 
-# 5b. a failed deferred install_amp (non-zero exit of the password step) keeps both markers
+# 5b. un install_amp diferido fallido (salida distinta de cero del paso de contraseñas) conserva ambos marcadores
 reset; touch "$pending" "$installamp"; PW_RC=1 run
 [ "$rc" != 0 ] && [ -e "$pending" ] && [ -e "$installamp" ] && [ ! -e "$fwpending" ] \
     && ! grep -q 'fwconfig --load\|firewalld' <<< "$log" && ok "failed install: markers kept, firewall untouched" \
     || bad "failed install: rc $rc $log"
 
-# 6. firewalld present and active, the rules fail to load: firewalld stays stopped (it is not
-#    the fallback any more), the guard is removed, flag reset, only the firewall step is left
-#    for the next boot (passwords done), and that retry runs no password step
+# 6. firewalld presente y activo, las reglas no se cargan: firewalld permanece detenido (ya no es
+#    la alternativa), se elimina la tabla de resguardo, se reinicia la bandera, solo queda el paso del firewall
+#    para el siguiente arranque (contraseñas hechas), y ese reintento no ejecuta ningún paso de contraseñas
 reset; touch "$pending"; FIREWALLD=active FW_LOAD_RC=1 run
 grep -q 'enable --now firewalld\|start firewalld' <<< "$log" && bad "failed load: firewalld started again: $log" \
     || ok "failed load: firewalld is not started again"
@@ -253,25 +253,25 @@ grep -q '^passwords' <<< "$log" && bad "firewall retry ran the password step: $l
 grep -qx 'fwconfig --load' <<< "$log" && [ "$rc" = 0 ] && [ ! -e "$fwpending" ] \
     && ok "firewall retry: rules loaded, firewall-pending removed" || bad "firewall retry: rc $rc $log"
 
-# 6b. --load exits 0 but the rules are not active: handled as a failed load
+# 6b. --load sale con 0 pero las reglas no están activas: se trata como una carga fallida
 reset; touch "$pending"; FW_LOAD_INACTIVE=1 run
 [ "$rc" != 0 ] && [ -e "$fwpending" ] && grep -qx 'nft delete table inet tlania_firstboot_guard' <<< "$log" \
     && ! grep -q 'enable tlania-firewall' <<< "$log" && ok "unverified rules: failed, guard removed, retried on the next boot" \
     || bad "unverified rules: rc $rc $log"
 
-# 6c. the guard cannot be installed: firewalld is not touched at all
+# 6c. no se puede instalar la tabla de resguardo: firewalld no se toca en absoluto
 reset; touch "$pending"; NFT_RC=1 run
 grep -q '^systemctl .*firewalld\|fwconfig --load' <<< "$log" && bad "no guard: firewalld touched: $log" \
     || ok "no guard: firewalld and rules untouched"
 [ "$rc" != 0 ] && [ -e "$fwpending" ] && ok "no guard: firewall retried on the next boot" || bad "no guard: rc $rc"
 
-# 6d. firewalld installed but not running: left alone (not stopped, not disabled), rules loaded
+# 6d. firewalld instalado pero sin ejecutar: se deja como está (ni se detiene ni se deshabilita), se cargan las reglas
 reset; touch "$fwpending"; FIREWALLD=inactive run
 [ "$rc" = 0 ] && [ ! -e "$fwpending" ] && ok "inactive firewalld: firewall activated" || bad "inactive firewalld: rc $rc: $log"
 grep -q 'systemctl stop firewalld\|systemctl disable firewalld' <<< "$log" && bad "inactive firewalld stopped/disabled: $log" \
     || ok "inactive firewalld: not stopped nor disabled"
 
-# 6e. no firewalld package (Debian): nothing to stop, the Tlania rules load, the guard goes away
+# 6e. sin paquete firewalld (Debian): nada que detener, se cargan las reglas de Tlania, la tabla de resguardo desaparece
 reset; touch "$fwpending"; run
 [ "$rc" = 0 ] && [ ! -e "$fwpending" ] && ok "no firewalld: firewall activated" || bad "no firewalld: rc $rc: $log"
 grep -qx 'nft delete table inet tlania_firstboot_guard' <<< "$log" && ok "no firewalld: guard removed" || bad "no firewalld: guard left: $log"
@@ -280,23 +280,23 @@ grep -q 'systemctl stop firewalld\|systemctl disable firewalld' <<< "$log" && ba
 grep -qx 'systemctl enable tlania-firewall.service' <<< "$log" && grep -qx 'sqlite3 '"$tmp"'/iptables.db UPDATE tmp_execute SET exec_in_sys = 1' <<< "$log" \
     && ok "no firewalld: tlania-firewall enabled, rules marked executed" || bad "no firewalld: $log"
 
-# 6f. no firewalld package and the load fails: the guard is removed (it would block every new
-#     connection on every boot); retried on the next boot
+# 6f. sin paquete firewalld y la carga falla: se elimina la tabla de resguardo (bloquearía toda conexión
+#     nueva en cada arranque); se reintenta en el siguiente arranque
 reset; touch "$fwpending"; FW_LOAD_RC=1 run
 [ "$rc" != 0 ] && [ -e "$fwpending" ] && ok "no firewalld, failed load: retried on the next boot" || bad "no firewalld, failed load: rc $rc"
 grep -qx 'nft delete table inet tlania_firstboot_guard' <<< "$log" && ok "no firewalld, failed load: no lockout (guard removed)" \
     || bad "no firewalld, failed load: guard left: $log"
 
-# 7. firewall already active: not reloaded
+# 7. firewall ya activo: no se recarga
 reset; touch "$pending"; FW_ACTIVE_RC=0 run
 grep -q 'fwconfig --load\|firewalld' <<< "$log" && bad "active firewall reloaded" || ok "active firewall left alone"
 
-# 8. installed system, only the deferred install_amp (no pending marker): firewall untouched
+# 8. sistema instalado, solo el install_amp diferido (sin marcador pending): el firewall no se toca
 reset; touch "$installamp"; run
 grep -qx 'passwords --init' <<< "$log" && ok "deferred install_amp run: --init (runs install_amp)" || bad "no --init: $log"
 grep -q 'fwconfig\|firewalld' <<< "$log" && bad "installed system: firewall touched" || ok "installed system: firewall untouched"
 
-# 9. --needed (ExecCondition): 0 = work to do, 1 = nothing (the unit is skipped)
+# 9. --needed (ExecCondition): 0 = hay trabajo, 1 = nada (la unidad se omite)
 reset; run --needed; [ "$rc" = 1 ] && ok "--needed: nothing pending -> 1" || bad "--needed idle rc $rc"
 for m in "$pending" "$fwpending" "$installamp"; do
     reset; touch "$m"; run --needed
@@ -312,14 +312,14 @@ grep -q '^passwords\|^fwconfig\|^systemctl' <<< "$log" && bad "--needed ran a st
 touch "$pending"; run --needed
 [ "$rc" = 0 ] && ok "--needed: passwords still pending after an abandoned install -> 0" || bad "rc $rc"
 
-# 11. the answers file drives the whole first boot: it is kept (same content, 0600) until the
-#     first boot completes (every marker cleared), so a failed or interrupted step resumes
-#     unattended from the same answers on the next boot; then it is removed. No secret is
-#     ever printed.
+# 11. el archivo de respuestas dirige todo el primer arranque: se conserva (mismo contenido, 0600) hasta que el
+#     primer arranque termina (todos los marcadores borrados), de modo que un paso fallido o interrumpido se reanuda
+#     sin supervisión con las mismas respuestas en el siguiente arranque; luego se elimina. Nunca se
+#     imprime ningún secreto.
 answers_intact() { [ -f "$answers" ] && [ "$(stat -c %a "$answers")" = 600 ] \
     && [ "$(cat "$answers")" = "$(printf 'TLANIA_MARIADB_PASSWORD=Maria.Pw-1\r\nTLANIA_ADMIN_PASSWORD=Admin Pw_2')" ]; }
 no_secret_out() { ! grep -qE 'Maria\.Pw|Admin Pw' <<< "$out"; }
-# 11a. failed password/install step (install_amp failed): kept, then the retry uses it
+# 11a. paso de contraseñas/instalación fallido (install_amp falló): se conserva, y el reintento lo usa
 reset; answers_file 600; touch "$pending" "$installamp"; PW_RC=1 run
 [ "$rc" != 0 ] && answers_intact && no_secret_out && ok "failed install step: answers file kept (0600, unchanged)" \
     || bad "failed install step: answers file lost or changed (rc $rc): $out"
@@ -328,7 +328,7 @@ grep -qx 'passwords --cli init' <<< "$log" && grep -qx 'env maria=Maria.Pw-1 adm
     && ok "retry after a failed install step: same answers, no dialogs" || bad "retry: $log"
 [ "$rc" = 0 ] && [ ! -e "$pending" ] && [ ! -e "$fwpending" ] && [ ! -e "$answers" ] && no_secret_out \
     && ok "first boot completed: markers cleared, answers file removed" || bad "completion: rc $rc $out"
-# 11b. power loss in the middle of the password/install step (the process is killed)
+# 11b. corte de energía a mitad del paso de contraseñas/instalación (el proceso se termina a la fuerza)
 cat > "$tmp/bin/admin-passwords-killed" <<'EOF'
 #!/bin/bash
 echo "passwords $*" >> "$LOG"
@@ -348,28 +348,28 @@ run
 grep -qx 'passwords --cli init' <<< "$log" && [ "$rc" = 0 ] && [ ! -e "$answers" ] \
     && ok "next boot after the power loss: resumed from the answers, completed, file removed" \
     || bad "resume after power loss: rc $rc $log"
-# 11c. passwords set, firewall failed: kept until the firewall step succeeds
+# 11c. contraseñas asignadas, el firewall falló: se conserva hasta que el paso del firewall tenga éxito
 reset; answers_file 600; touch "$pending"; FW_LOAD_RC=1 run
 [ "$rc" != 0 ] && [ -e "$fwpending" ] && answers_intact && ok "firewall step failed: answers file kept" \
     || bad "firewall failed: answers lost (rc $rc)"
 run
 [ "$rc" = 0 ] && [ ! -e "$fwpending" ] && [ ! -e "$answers" ] && ok "firewall retried and done: answers file removed" \
     || bad "firewall retry: rc $rc answers=$([ -e "$answers" ] && echo kept)"
-# 11d. install_amp abandoned (3 failures, not retried at boot) and the rest done: nothing at boot
-#      will read the file again, so it does not stay on disk
+# 11d. install_amp abandonado (3 fallos, no se reintenta en el arranque) y el resto hecho: nada en el arranque
+#      volverá a leer el archivo, así que no permanece en disco
 reset; answers_file 600; touch "$pending" "$installamp"; echo 3 > "$attempts"; run
 [ "$rc" = 0 ] && [ ! -e "$pending" ] && [ ! -e "$fwpending" ] && [ -e "$installamp" ] && [ ! -e "$answers" ] \
     && ok "abandoned install_amp, rest done: answers file removed, /installamp kept" \
     || bad "abandoned install_amp: rc $rc answers=$([ -e "$answers" ] && echo kept)"
-# 11e. a deferred install_amp still due keeps the file even though passwords and firewall are done
+# 11e. un install_amp diferido aún pendiente conserva el archivo aunque las contraseñas y el firewall estén hechos
 reset; answers_file 600; touch "$installamp"; echo 1 > "$attempts"; PW_RC=1 run
 answers_intact && ok "install_amp still due: answers file kept" || bad "install_amp due: answers lost"
 
-# 11f. tlania-admin-passwords --cli init set the MariaDB root password but a later step (the
-#      web admin password) failed: non-zero exit. pending and the answers file stay, the next
-#      boot runs --cli init again with the same answers (tlania-admin-passwords resumes from its
-#      step state, /var/lib/tlania-firstboot/init-steps, and completes the web password), and
-#      only then the file is removed
+# 11f. tlania-admin-passwords --cli init asignó la contraseña de root de MariaDB pero falló un paso posterior (la
+#      contraseña del administrador web): salida distinta de cero. pending y el archivo de respuestas permanecen, el siguiente
+#      arranque ejecuta --cli init de nuevo con las mismas respuestas (tlania-admin-passwords se reanuda desde su
+#      estado de pasos, /var/lib/tlania-firstboot/init-steps, y completa la contraseña web), y
+#      solo entonces se elimina el archivo
 reset; answers_file 600; touch "$pending"; PW_RC=1 run
 [ "$rc" != 0 ] && [ -e "$pending" ] && [ ! -e "$fwpending" ] && answers_intact && no_secret_out \
     && ok "web password step failed: pending and answers file (0600, unchanged) kept" \
@@ -380,9 +380,9 @@ grep -qx 'passwords --cli init' <<< "$log" && grep -qx 'env maria=Maria.Pw-1 adm
     && ok "next boot: --cli init with the same answers (no dialog), completed, answers file removed" \
     || bad "resume after the web password failure: rc $rc $log"
 
-# 12. a spool script failed during the password step (spool-pending): the passwords and the
-#     firewall are done (never asked again), the run fails and says so on the console, and
-#     the next boot retries only the spool (tlania-admin-passwords --apply-spool)
+# 12. un script del spool falló durante el paso de contraseñas (spool-pending): las contraseñas y el
+#     firewall están hechos (no se vuelven a pedir), la ejecución falla y lo indica en la consola, y
+#     el siguiente arranque reintenta solo el spool (tlania-admin-passwords --apply-spool)
 reset; answers_file 600; touch "$pending"; SPOOL_FAIL=1 run
 [ "$rc" != 0 ] && [ ! -e "$pending" ] && [ ! -e "$fwpending" ] && [ -e "$spoolpending" ] \
     && ok "spool failed: run fails, passwords and firewall done, spool-pending kept" \
@@ -405,8 +405,8 @@ run
 [ "$rc" = 0 ] && [ ! -e "$spoolpending" ] && grep -qx 'passwords --apply-spool' <<< "$log" \
     && ok "spool retry succeeded: spool-pending cleared, rc 0" || bad "spool retry ok: rc $rc $log"
 run --needed; [ "$rc" = 1 ] && ok "--needed: nothing left after the spool retry -> 1" || bad "--needed after spool rc $rc"
-# 12b. the spool retry failed and spool-pending could not be recorded (verifier probe: no
-#      marker, --apply-spool exit 1): the run still fails and says so on the console and journal
+# 12b. el reintento del spool falló y no se pudo registrar spool-pending (sin
+#      marcador, --apply-spool sale con 1): la ejecución sigue fallando y lo indica en la consola y en el journal
 reset; touch "$spoolpending"; SPOOL_RC=1 SPOOL_NOMARK=1 run
 grep -qx 'passwords --apply-spool' <<< "$log" && [ ! -e "$spoolpending" ] && [ "$rc" != 0 ] \
     && ok "spool retry failed without a marker: rc != 0" || bad "spool retry without a marker: rc $rc $log"
@@ -415,7 +415,7 @@ grep -q 'database scripts failed.*could not be recorded' <<< "$out" \
     && ok "spool retry failed without a marker: console and journal say so" \
     || bad "spool retry without a marker: no message: $out"
 
-# 13. the firewall flags are written with sqlite3 as asterisk, never as root
+# 13. las banderas del firewall se escriben con sqlite3 como asterisk, nunca como root
 reset; touch "$fwpending"; run
 grep -qx 'runuser -u asterisk -- sqlite3 '"$tmp"'/iptables.db UPDATE tmp_execute SET first_time = 0' <<< "$log" \
     && grep -qx 'runuser -u asterisk -- sqlite3 '"$tmp"'/iptables.db UPDATE tmp_execute SET exec_in_sys = 1' <<< "$log" \
@@ -423,8 +423,8 @@ grep -qx 'runuser -u asterisk -- sqlite3 '"$tmp"'/iptables.db UPDATE tmp_execute
     && [ "$(grep -c '^sqlite3 ' <<< "$log")" = "$(grep -c '^runuser -u asterisk -- sqlite3 ' <<< "$log")" ] \
     && ok "sqlite3 runs as asterisk (runuser -u asterisk --)" || bad "sqlite3 not run as asterisk: $log"
 
-# 13a. iptables.db missing: never created by sqlite3 (it would be root-owned), the firewall is
-#      left unchanged (no guard, no load) and the step is retried on the next boot
+# 13a. falta iptables.db: sqlite3 nunca lo crea (tendría propietario root), el firewall se
+#      deja sin cambios (sin tabla de resguardo ni carga) y el paso se reintenta en el siguiente arranque
 rm -f "$tmp/iptables.db"
 reset; touch "$fwpending"; run
 [ ! -e "$tmp/iptables.db" ] && ! grep -q 'sqlite3' <<< "$log" && ok "missing iptables.db: sqlite3 not run, not created" \
@@ -433,14 +433,14 @@ reset; touch "$fwpending"; run
     && grep -q 'iptables.db is missing' <<< "$out" \
     && ok "missing iptables.db: firewall unchanged, retried on the next boot, reported" || bad "missing iptables.db: rc $rc $out $log"
 
-# 13b. iptables.db is a symlink: not followed
+# 13b. iptables.db es un enlace simbólico: no se sigue
 ln -s "$tmp/elsewhere.db" "$tmp/iptables.db"; touch "$tmp/elsewhere.db"
 reset; touch "$fwpending"; run
 ! grep -q 'sqlite3' <<< "$log" && [ "$rc" != 0 ] && [ -e "$fwpending" ] && ok "symlinked iptables.db: sqlite3 not run" \
     || bad "symlinked iptables.db: rc $rc $log"
 rm -f "$tmp/iptables.db" "$tmp/elsewhere.db"; touch "$tmp/iptables.db"
 
-# 10. tlania-security not installed: passwords only
+# 10. tlania-security no instalado: solo contraseñas
 reset; touch "$pending"; rm -f "$tmp/bin/fwconfig"; run
 [ "$rc" = 0 ] && [ ! -e "$pending" ] && [ ! -e "$fwpending" ] && ok "without tlania-security: passwords only, done" \
     || bad "without fwconfig: rc $rc"
