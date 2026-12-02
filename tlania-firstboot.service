@@ -20,18 +20,18 @@
 
 [Unit]
 Description=Tlania first boot setup (passwords, firewall, deferred TlaniaPBX install)
-# Runs only while there is something to do: passwords not set yet (marker created by the
-# tlania-firstboot package), the firewall step left over, or install_amp deferred by the
-# tlaniaPBX package; ExecCondition skips it once install_amp failed 3 times (left to the admin).
+# Se ejecuta solo mientras haya algo por hacer: contraseñas aún sin asignar (marcador creado por el
+# paquete tlania-firstboot), el paso del firewall pendiente, o install_amp diferido por el
+# paquete tlaniaPBX; ExecCondition lo omite cuando install_amp falló 3 veces (queda a cargo del administrador).
 ConditionPathExists=|/var/lib/tlania-firstboot/pending
 ConditionPathExists=|/var/lib/tlania-firstboot/firewall-pending
-# a database script of the spool that failed (retried with tlania-admin-passwords --apply-spool)
+# un script de base de datos del spool que falló (se reintenta con tlania-admin-passwords --apply-spool)
 ConditionPathExists=|/var/lib/tlania-firstboot/spool-pending
 ConditionPathExists=|/installamp
-# The dialogs run on tty1 before its login prompt (as initial-setup does). A "chvt 2" made
-# logind start a getty on tty2 whose vhangup killed this service (SIGHUP) before any dialog.
-# install_amp needs both running; on a fresh install asterisk.service may not be enabled yet
-# (no preset), so the first boot starts them itself.
+# Los diálogos se ejecutan en tty1 antes de su prompt de inicio de sesión (como initial-setup). Un "chvt 2" hacía que
+# logind iniciara un getty en tty2 cuyo vhangup terminaba este servicio (SIGHUP) antes de cualquier diálogo.
+# install_amp necesita ambos en ejecución; en una instalación nueva asterisk.service puede no estar habilitado todavía
+# (sin preset), así que el primer arranque los inicia por sí mismo.
 Wants=mariadb.service asterisk.service
 After=mariadb.service
 After=asterisk.service
