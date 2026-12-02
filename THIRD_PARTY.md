@@ -1,12 +1,12 @@
-# Third-party components
+# Componentes de terceros
 
-Code written by others and bundled (vendored) in this repository. Each component keeps its own
-license; the license file or header named here is the authority. Versions and licenses are read
-from the files themselves; "not stated" means the bundled file does not say it.
+Código escrito por otros e incluido (vendorizado) en este repositorio. Cada componente conserva su
+propia licencia; la autoridad es el archivo de licencia o la cabecera que se nombra aquí. Las
+versiones y las licencias se leen de los propios archivos; «not stated» significa que el archivo
+incluido no la declara.
 
-This repository bundles no third-party code: every file is Issabel or Tlania code under the
-license stated in `NOTICE`.
+Este repositorio no incluye código de terceros: todos los archivos son código de Issabel o de Tlania, con la licencia indicada en `NOTICE`.
 
-## Cross-check
+## Verificación cruzada
 
-The repository has no `LICENSE*` or `COPYING*` file other than the root `LICENSE`.
+El repositorio no tiene ningún archivo `LICENSE*` ni `COPYING*` aparte del `LICENSE` de la raíz.
