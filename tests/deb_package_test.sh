@@ -18,12 +18,12 @@
 #
 # SPDX-FileCopyrightText: 2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>
 # SPDX-License-Identifier: GPL-2.0-or-later
-# shellcheck disable=SC2016  # check() evaluates its condition text later, in eval
-# Built .deb of tlania-firstboot (T15.4b; R2-R4, R7, R9, R10): control fields, contents,
-# modes and maintainer scripts read with dpkg-deb from the package itself (no spec parsing).
-# The installed behaviour (pending marker, /etc/tlania.conf, compat SQL, remove/purge) is
+# shellcheck disable=SC2016  # check() evalúa el texto de su condición más adelante, con eval
+# .deb construido de tlania-firstboot: campos de control, contenido,
+# modos y scripts del mantenedor, leídos con dpkg-deb desde el propio paquete (sin analizar un spec).
+# El comportamiento instalado (marcador pending, /etc/tlania.conf, SQL de compatibilidad, remove/purge) está en
 # tests/deb_lifecycle_test.sh (root).
-# Packages: $TLANIA_DEB_DIR (exported by .github/ci/deb13.sh). Fails, never skips, when unset.
+# Paquetes: $TLANIA_DEB_DIR (exportada por .github/ci/deb13.sh). Falla, nunca omite, cuando no está definida.
 set -u
 top=$(cd "$(dirname "$0")/.." && pwd)
 pass=0; fail=0
@@ -47,7 +47,7 @@ field() { dpkg-deb -f "$deb" "$1"; }
 dep=$(field Depends)
 depends() { tr ',' '\n' <<< "$dep" | grep -qE "^ *$1( |\$)"; }
 
-# control fields (D24, R1, R2, R3)
+# campos de control
 check "version continues the RPM line (5.0.0-9 -> 5.0.0.10 or later)" 'dpkg --compare-versions "$ver" ge 5.0.0.10'
 check "changelog distribution trixie" '[ "$(dpkg-parsechangelog -l "$top/debian/changelog" -S Distribution)" = trixie ]'
 check "source format 3.0 (native)" '[ "$(cat "$top/debian/source/format")" = "3.0 (native)" ]'
@@ -63,7 +63,7 @@ check "no dependency on tlania-framework (D42: firstboot works without it)" '! d
 check "R3: no Provides/Replaces/Breaks/Conflicts" '[ -z "$(for f in Provides Replaces Breaks Conflicts; do field $f; done)" ]'
 check "R3: no relation names issabel or elastix" '! { field Depends; field Recommends; field Suggests; } | grep -qiE "issabel|elastix"'
 
-# contents (R7, R9)
+# contenido
 check "R9: nothing under /usr/local, /tftpboot or /etc/init.d" '! awk "{print \$3}" "$T/list" | grep -qE "^/(usr/local|tftpboot|etc/init\.d)(/|$)"'
 check "R7: every entry root:root in the archive" '! awk "\$2 != \"root/root\"" "$T/list" | grep -q .'
 check "no world-writable file" '! awk "\$1 ~ /^-.......w/" "$T/list" | grep -q .'
@@ -74,7 +74,7 @@ done
 for m in tlania-admin-passwords change-passwords; do
     check "manual page of $m shipped" 'has "/usr/share/man/man8/$m.8.gz"'
 done
-# shellcheck disable=SC2034  # used in the check conditions (eval)
+# shellcheck disable=SC2034  # se usa en las condiciones de check (eval)
 sql=/usr/share/tlania-firstboot/compat-dbscripts/02-asteriskuser-password.sql
 check "compat SQL shipped 0644 and identical to the repository copy" \
     '[ "$(mode $sql)" = "-rw-r--r--" ] && cmp -s "$T/root$sql" "$top/compat-dbscripts/02-asteriskuser-password.sql"'
@@ -85,8 +85,8 @@ check "tlania-admin-passwords calls generate_self_signed.sh from /usr/libexec/tl
 check "copyright in DEP-5 with GPL-3.0-or-later (R10)" \
     'grep -qx "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/" "$T/root/usr/share/doc/$P/copyright" && grep -qx "License: GPL-3.0-or-later" "$T/root/usr/share/doc/$P/copyright"'
 
-# maintainer scripts (R4, R5, R8); "own" = the hand-written part, without comments and
-# without the sections debhelper adds
+# scripts del mantenedor; "own" = la parte escrita a mano, sin comentarios y
+# sin las secciones que agrega debhelper
 own() { sed '/^# Automatically added by/,/^# End automatically added section/d; /^[[:space:]]*#/d' "$T/ctl/$1"; }
 for s in postinst prerm postrm; do
     [ -f "$T/ctl/$s" ] || continue
@@ -96,7 +96,7 @@ for s in postinst prerm postrm; do
     check "$s: no hand-written systemctl (R8)" '! own "$s" | grep -qw systemctl'
     check "$s: unknown argument fails" 'grep -q "called with unknown argument" "$T/ctl/$s"'
 done
-# root-safety rules of the T15.2 verifier (L34)
+# reglas de seguridad de root para los scripts del mantenedor
 check "L34 rule 2: no maintainer script passes a MariaDB password in argv" \
     '! cat "$T/ctl/postinst" "$T/ctl/postrm" | grep -v "^[[:space:]]*#" | grep -qE "(mysql|mariadb)[^|;]* (-p|--password)"'
 check "L34 rule 3: no lock file in /run/lock" '! grep -rq "/run/lock" "$T/ctl" "$T/root"'
@@ -109,7 +109,7 @@ check "postinst handles configure, triggered and abort-*" \
     'grep -q "configure)" "$T/ctl/postinst" && grep -qE "abort-upgrade\|abort-remove\|abort-deconfigure\|triggered" "$T/ctl/postinst"'
 check "postinst: drop of the implicit root@'%' at the end of configure, non-fatal" \
     'grep -q "tlania-admin-passwords --drop-implicit-remote-root" "$T/ctl/postinst" && grep -A3 "tlania-admin-passwords --drop-implicit-remote-root" "$T/ctl/postinst" | grep -qE "\|\||then"'
-# the file is named once (conf=/etc/tlania.conf); only ">>" may write to it
+# el archivo se nombra una sola vez (conf=/etc/tlania.conf); solo ">>" puede escribir en él
 check "postinst never removes, moves, edits or truncates /etc/tlania.conf (only appends)" \
     'code=$(grep -v "^[[:space:]]*#" "$T/ctl/postinst"); grep -q "^ *conf=/etc/tlania.conf$" <<< "$code" && ! grep -qE "\<(rm|mv|sed|truncate|cp)\>.*\\\$conf|(^|[^>])> *\"?\\\$conf" <<< "$code"'
 check "postrm: all cases, purge removes /var/lib/tlania-firstboot" \

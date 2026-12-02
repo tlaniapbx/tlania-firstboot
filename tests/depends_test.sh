@@ -18,27 +18,27 @@
 #
 # SPDX-FileCopyrightText: 2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Every program the first boot runs is installed by the package (T17.3; EL10 finding: the RPM
-# ran openssl without requiring it). The commands are extracted from the three scripts:
-#  - tlania-firstboot, generate_self_signed.sh: every simple command of the shell syntax tree
-#    (shfmt --to-json; heredoc bodies and strings are not commands) and the program after the
-#    "--" of runuser, plus the absolute paths
-#    the scripts default to (TLANIA_*:-/usr/sbin/amportal);
-#  - tlania-admin-passwords: the PHP tokens of system(), exec(), passthru(), popen(),
-#    shell_exec() and proc_open() (not methods such as PDO's $db->exec()): first word of every
-#    command and of every pipeline part, quoted arguments left out;
-#  - the interpreters of the #! lines;
-#  - and always the commands the specification names (openssl, dialog, cracklib-check,
+# Cada programa que ejecuta el primer arranque lo instala el paquete (el RPM
+# ejecutaba openssl sin requerirlo). Los comandos se extraen de los tres scripts:
+#  - tlania-firstboot, generate_self_signed.sh: cada comando simple del árbol sintáctico de shell
+#    (shfmt --to-json; los cuerpos de heredoc y las cadenas no son comandos) y el programa que sigue al
+#    "--" de runuser, además de las rutas absolutas
+#    que los scripts usan por omisión (TLANIA_*:-/usr/sbin/amportal);
+#  - tlania-admin-passwords: los tokens PHP de system(), exec(), passthru(), popen(),
+#    shell_exec() y proc_open() (no métodos como el $db->exec() de PDO): la primera palabra de cada
+#    comando y de cada parte de una tubería, sin los argumentos entrecomillados;
+#  - los intérpretes de las líneas #!;
+#  - y siempre los comandos que nombra la especificación (openssl, dialog, cracklib-check,
 #    saslpasswd2, sqlite3, nft, mariadb, php, logger, stty, tlania-change-language,
-#    tlania-change-sip, amportal), each of which must still be used by one of the scripts.
-# Each command resolves on PATH (/usr/sbin:/usr/bin:/sbin:/bin) and its real file through
-# dpkg -S to a package that is in Depends of the built .deb or is Essential. A command with no
-# owner fails the test. The only exceptions are listed in DEPLOYED below: programs that the
-# first boot runs only on a system where another Tlania package put them (install_amp deploys
-# amportal; tlania-security ships fwconfig; tlania-framework brings apache2's a2ensite with
-# its site); their package must be in Depends or Recommends of the built .deb.
-# Packages: $TLANIA_DEB_DIR (exported by .github/ci/deb13.sh). Fails, never skips, when unset.
-# Needs dpkg, shfmt, jq and php (.github/ci/deps).
+#    tlania-change-sip, amportal), cada uno de los cuales debe seguir usándose en alguno de los scripts.
+# Cada comando se resuelve en PATH (/usr/sbin:/usr/bin:/sbin:/bin) y su archivo real, mediante
+# dpkg -S, a un paquete que esté en Depends del .deb construido o sea Essential. Un comando sin
+# propietario hace fallar la prueba. Las únicas excepciones se listan en DEPLOYED más abajo: programas que el
+# primer arranque ejecuta solo en un sistema donde otro paquete de Tlania los instaló (install_amp despliega
+# amportal; tlania-security distribuye fwconfig; tlania-framework trae a2ensite de apache2 con
+# su sitio); su paquete debe estar en Depends o Recommends del .deb construido.
+# Paquetes: $TLANIA_DEB_DIR (exportada por .github/ci/deb13.sh). Falla, nunca omite, cuando no está definida.
+# Requiere dpkg, shfmt, jq y php (.github/ci/deps).
 set -uo pipefail
 root=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 P=tlania-firstboot
@@ -56,13 +56,13 @@ ver=$(dpkg-parsechangelog -l "$root/debian/changelog" -S Version 2>/dev/null)
 deb=$TLANIA_DEB_DIR/${P}_${ver}_all.deb
 [ -n "$ver" ] && [ -f "$deb" ] || { echo "FAIL built package ${P}_${ver:-?}_all.deb in $TLANIA_DEB_DIR"; exit 1; }
 
-# package names of a relationship field, alternatives included, versions and arch removed
+# nombres de paquete de un campo de relación, con alternativas, sin versiones ni arquitectura
 field_pkgs() { dpkg-deb -f "$deb" "$1" | tr ',|' '\n\n' | sed 's/[[:space:]]*(.*//; s/:.*//; s/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$'; }
 depends=$(field_pkgs Depends)
 recommends=$(field_pkgs Recommends)
 in_list() { grep -qxF -- "$1" <<< "$2"; }
 
-# <command> <package> <reason>: not owned by any package on a system without that package
+# <comando> <paquete> <motivo>: ningún paquete lo posee en un sistema sin ese paquete
 DEPLOYED="amportal tlaniapbx install_amp deploys /usr/sbin/amportal (the first boot calls it after install_amp)
 retrieve_conf tlaniapbx install_amp deploys AMPBIN (/var/lib/asterisk/bin)
 module_admin tlaniapbx install_amp deploys AMPBIN (/var/lib/asterisk/bin)
@@ -75,22 +75,22 @@ a2ensite tlania-framework apache2 (a dependency of tlania-framework); run only w
 create_fop2_manager_user.pl - FOP2 is not packaged: run only when /usr/local/fop2 exists"
 deployed_pkg() { awk -v c="$1" '$1 == c { print $2 }' <<< "$DEPLOYED"; }
 
-# --- extraction ---
-shell_cmds() { # file
+# --- extracción ---
+shell_cmds() { # archivo
     local f=$1 funcs
     funcs=$(shfmt --to-json < "$f" | jq -r '.. | objects | select(.Type == "FuncDecl") | .Name.Value')
     shfmt --to-json < "$f" | jq -r '.. | objects | select(.Type == "CallExpr") | .Args[0].Parts[0]
         | select(.Type == "Lit") | .Value' \
         | grep -vxF -f <(printf '%s\n' $funcs) | grep -v '^platform_'
-    # the program runuser runs as another user (runuser -u asterisk -- sqlite3 ...)
+    # el programa que runuser ejecuta como otro usuario (runuser -u asterisk -- sqlite3 ...)
     shfmt --to-json < "$f" | jq -r '.. | objects | select(.Type == "CallExpr")
         | [(.Args // [])[] | (.Parts // [])[0] | select(. != null and .Type == "Lit") | .Value] as $a
         | select($a[0] == "runuser") | ($a | index("--")) as $i | select($i != null) | $a[$i + 1] // empty'
-    # absolute program paths a variable defaults to
+    # rutas absolutas de programas que una variable usa por omisión
     grep -oE ':-/[A-Za-z0-9_./+-]+\}' "$f" | sed 's/^:-//; s/}$//' \
         | grep -E '/(s?bin|libexec|privileged|framework)/' || true
 }
-php_cmds() { # file
+php_cmds() { # archivo
     php -r '
         $t = token_get_all(file_get_contents($argv[1]));
         $calls = array("system", "exec", "passthru", "popen", "shell_exec", "proc_open");
@@ -151,7 +151,7 @@ cmds=$( {
     for f in $scripts; do interp "$f"; done
 } | sort -u)
 
-# the extraction sees what the specification lists, so it cannot silently go blind
+# la extracción ve lo que lista la especificación, así que no puede quedarse ciega sin avisar
 required="openssl dialog cracklib-check saslpasswd2 sqlite3 nft mariadb php logger stty tlania-change-language tlania-change-sip amportal"
 for c in $required; do
     # shellcheck disable=SC2086
@@ -162,10 +162,10 @@ for c in openssl dialog cracklib-check saslpasswd2 sqlite3 nft logger stty tlani
 done
 cmds=$(printf '%s\n' $cmds $required | sort -u)
 
-# --- resolution ---
+# --- resolución ---
 own_files=" tlania-firstboot generate_self_signed.sh tlania-admin-passwords "
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
-# resolve <command>: prints the verdict; exit 0 when the command is accounted for
+# resolve <comando>: imprime el veredicto; sale con 0 cuando el comando está contabilizado
 resolve() {
     local c=$1 base=${1##*/} path owner p dp
     if [ "${c#/}" != "$c" ]; then path=$c; else path=$(command -v "$c" 2>/dev/null || true); fi
@@ -201,7 +201,7 @@ for c in $cmds; do
     if msg=$(resolve "$c"); then ok "$msg"; else bad "$msg"; fi
 done
 
-# negative controls: a program nobody owns, and an owned program outside Depends, both fail
+# controles negativos: un programa sin propietario y un programa con propietario fuera de Depends fallan ambos
 msg=$(resolve "no-such-tlania-program-$$") && bad "unowned command accepted: $msg" \
     || ok "negative control: an unowned command fails ($msg)"
 msg=$(depends=$(grep -vx openssl <<< "$depends"); resolve openssl) && bad "openssl accepted without Depends: $msg" \

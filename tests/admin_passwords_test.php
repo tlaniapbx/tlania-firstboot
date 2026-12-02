@@ -29,9 +29,9 @@
  *    archivo temporal en el mismo directorio + rename(), modo y propietario conservados.
  *
  * Ejecutar: php tests/admin_passwords_test.php
- * Platform layer (T14.1): the script loads /usr/share/tlania/libs/TlaniaPlatform.class.php;
- * here that path is replaced by the sibling checkout ../tlania-config_helpers (or
- * TLANIA_CONFIG_HELPERS) and values are injected with $GLOBALS['TLANIA_PLATFORM'].
+ * Capa de plataforma: el script carga /usr/share/tlania/libs/TlaniaPlatform.class.php;
+ * aquí esa ruta se sustituye por el checkout hermano ../tlania-config_helpers (o
+ * TLANIA_CONFIG_HELPERS) y los valores se inyectan con $GLOBALS['TLANIA_PLATFORM'].
  * Opcional: ADMIN_PASSWORDS=/path/to/tlania-admin-passwords para probar otra
  * copia (una copia antigua sin la protección TLANIA_HELPER_NO_MAIN se carga
  * función por función para que sus fallos aparezcan como líneas FAIL).
@@ -118,7 +118,7 @@ if (!is_file($LAYER_CLASS) || !is_file($LAYER_DEBIAN) || !is_file($LAYER_EL10)) 
 $src = file_get_contents($SCRIPT);
 if ($src === FALSE) { fwrite(STDERR, "cannot read $SCRIPT\n"); exit(1); }
 $src = preg_replace('/^#![^\n]*\n/', '', $src);
-// Sandbox: the root-owned class path of an installed system -> the sibling checkout
+// Entorno aislado: la ruta de la clase, propiedad de root en un sistema instalado -> el checkout hermano
 $src = str_replace('/usr/share/tlania/libs/TlaniaPlatform.class.php', $LAYER_CLASS, $src);
 if (strpos($src, 'TLANIA_HELPER_NO_MAIN') !== FALSE) {
     eval('?>'.$src);
@@ -151,11 +151,11 @@ write_stub("$bin/dialog", "$scratch/dialog.log");
 write_stub("$binMysqlOnly/mysql", "$scratch/mysql-only.log");
 $oldPath = getenv('PATH');
 putenv("PATH=$bin");
-// FX-31: --cli init applies the language; never the real tlania-change-language of this machine
+// --cli init aplica el idioma; nunca el tlania-change-language real de esta máquina
 write_stub("$scratch/change-language-stub", "$scratch/change-language-stub.log");
 $GLOBALS['g_language'] = array('lang_file' => "$scratch/ipbx.lang",
     'change_language' => "$scratch/change-language-stub");
-// the spool lock (tlania-module-sync's), the retry marker and the console stay in the scratch
+// el bloqueo del spool (el de tlania-module-sync), el marcador de reintento y la consola permanecen en el directorio temporal
 $GLOBALS['g_spool'] = array('dir' => $spool, 'lock' => "$scratch/modules/.lock", 'lock_wait' => 2,
     'pending' => "$scratch/spool-pending", 'console' => "$scratch/console.log");
 
@@ -423,10 +423,10 @@ if (!function_exists('cli_password_args')) {
         'without arguments or environment nothing is filled in (validation reports it)');
 }
 
-// ------------------------- MariaDB root: never create root@'%' (T4.12)
-// A GRANT without host creates root@'%'; the root password must only be set
-// for root@localhost, and the root@'%' that older versions created implicitly
-// (same password hash as root@localhost) is dropped.
+// ------------------------- MariaDB root: nunca crear root@'%'
+// Un GRANT sin host crea root@'%'; la contraseña de root solo debe asignarse
+// a root@localhost, y el root@'%' que las versiones anteriores creaban implícitamente
+// (con el mismo hash de contraseña que root@localhost) se elimina.
 class FakeRootDb
 {
     public $execs = array();
@@ -450,8 +450,8 @@ if (function_exists('apply_mysql_root_password')) {
     $db = new FakeRootDb(TRUE);
     check(apply_mysql_root_password($db, 'New.Root_pw1') === TRUE, 'root password statements succeed');
     $grants = array_values(array_filter($db->execs, function ($q) { return preg_match('/^(GRANT|ALTER USER)/i', $q); }));
-    // S-DB H1: GRANT ... IDENTIFIED BY drops unix_socket from root@localhost on trixie
-    // (debian-start, logrotate and the NULL-password bootstrap connect through the socket)
+    // GRANT ... IDENTIFIED BY elimina unix_socket de root@localhost en trixie
+    // (debian-start, logrotate y la conexión de arranque sin contraseña se conectan mediante el socket)
     check($grants === array("ALTER USER root@localhost IDENTIFIED VIA unix_socket OR mysql_native_password"
         ." USING PASSWORD('New.Root_pw1')"),
         'only root@localhost gets the new password, keeping unix_socket authentication (ALTER USER ... VIA unix_socket OR ...)');
@@ -474,9 +474,9 @@ if (function_exists('apply_mysql_root_password')) {
         $db->execs, TRUE), 'the password goes through PDO::quote()');
 }
 
-// ------------------------------- T14.7: Asterisk module directory from the platform layer
-// Before: php_uname('m') forced /usr/lib64/asterisk/modules on x86_64 into ASTMODDIR and both
-// asterisk.conf files; Debian has no such directory (D27, S-AST: /usr/lib/asterisk/modules).
+// ------------------------------- directorio de módulos de Asterisk desde la capa de plataforma
+// Antes: php_uname('m') forzaba /usr/lib64/asterisk/modules en x86_64 en ASTMODDIR y en ambos
+// archivos asterisk.conf; Debian no tiene ese directorio (es /usr/lib/asterisk/modules).
 check(function_exists('asterisk_module_dir'), 'asterisk_module_dir() exists');
 if (function_exists('asterisk_module_dir')) {
     $GLOBALS['TLANIA_PLATFORM_FILE'] = $LAYER_DEBIAN;
@@ -494,11 +494,11 @@ if (function_exists('asterisk_module_dir')) {
     unset($GLOBALS['TLANIA_PLATFORM'], $GLOBALS['TLANIA_PLATFORM_FILE']);
 }
 $fn = substr($src, strpos($src, 'function check_etc_tlania('), 4000);
-$fn = substr($fn, 0, strpos($fn, "\n}\n"));   // up to the closing brace of the function
+$fn = substr($fn, 0, strpos($fn, "\n}\n"));   // hasta la llave de cierre de la función
 check(strpos($fn, 'php_uname') === FALSE && strpos($fn, 'lib64') === FALSE && strpos($fn, 'asterisk_module_dir()') !== FALSE,
     'check_etc_tlania() takes $LIBDIR from asterisk_module_dir(), no php_uname() switch');
 
-// ------------------------------- T14.5: sasldb path and group from the platform layer
+// ------------------------------- ruta y grupo de sasldb desde la capa de plataforma
 check(function_exists('sasldb_candidates') && function_exists('sasldb_set_group'), 'sasldb_candidates() and sasldb_set_group() exist');
 if (function_exists('sasldb_candidates') && function_exists('sasldb_set_group')) {
     $GLOBALS['TLANIA_PLATFORM_FILE'] = $LAYER_DEBIAN;
@@ -508,7 +508,7 @@ if (function_exists('sasldb_candidates') && function_exists('sasldb_set_group'))
     check(sasldb_candidates() === array('/etc/sasl2/sasldb2', '/etc/sasldb2'),
         'sasldb with EL10 data: same candidates and order as before');
     $f = "$scratch/sasldb2"; file_put_contents($f, 'x'); chmod($f, 0666);
-    // chgrp to a group of this process (no root needed); the group needs a name
+    // chgrp a un grupo de este proceso (no requiere root); el grupo necesita un nombre
     $mygroup = posix_getgrgid(posix_getegid());
     if ($mygroup === FALSE) {
         print "SKIP: sasldb group change: the effective gid ".posix_getegid()." has no group name here\n";
@@ -537,7 +537,7 @@ $fn = substr($src, strpos($src, 'function set_cyrus_password('), 2000);
 $fn = substr($fn, 0, strpos($fn, "\n}\n"));
 check(strpos($fn, 'sasldb_set_group(sasldb_candidates())') !== FALSE, 'set_cyrus_password() fixes the sasldb candidates of the layer');
 
-// ------------------------------- T14.4: asterisk.pem from the SSL vhost of the platform layer
+// ------------------------------- asterisk.pem desde el host virtual SSL de la capa de plataforma
 $rf = function_exists('writeAsteriskPEMfile') ? new ReflectionFunction('writeAsteriskPEMfile') : NULL;
 check($rf && $rf->getNumberOfParameters() >= 2, 'writeAsteriskPEMfile($vhost, $keysDir) can be pointed at a fake root');
 if ($rf && $rf->getNumberOfParameters() >= 2) {
@@ -552,13 +552,13 @@ if ($rf && $rf->getNumberOfParameters() >= 2) {
     check(@file_get_contents("$scratch/keys/asterisk.pem") === "CERT\nKEY\n",
         'asterisk.pem from file.apache_ssl_vhost: certificate then key, commented lines ignored');
     check((fileperms("$scratch/keys") & 0777) === 0751, 'keys directory created with mode 0751 (previous behaviour kept)');
-    // EL layout (ssl.conf of mod_ssl, directives at column 0): previous behaviour kept
+    // distribución de EL (ssl.conf de mod_ssl, directivas en la columna 0): se conserva el comportamiento anterior
     file_put_contents("$tls/ssl.conf", "<VirtualHost _default_:443>\nSSLCertificateFile $tls/c.crt\n"
         ."SSLCertificateKeyFile $tls/k.key\nSSLCertificateChainFile $tls/ch.crt\n</VirtualHost>\n");
     writeAsteriskPEMfile("$tls/ssl.conf", "$scratch/keys");
     check(@file_get_contents("$scratch/keys/asterisk.pem") === "CERT\nKEY\nCHAIN\n",
         'EL ssl.conf: every SSLCert* file in order, the file rewritten (not appended)');
-    // run in a child process: the message goes to the real STDERR
+    // se ejecuta en un proceso hijo: el mensaje va al STDERR real
     $errFile = "$scratch/pem.stderr";
     file_put_contents("$scratch/ap-copy.php", $src);
     $p = proc_open(array(PHP_BINARY, '-r', 'define("TLANIA_HELPER_NO_MAIN", TRUE); eval("?>".file_get_contents($argv[1]));'
@@ -572,9 +572,9 @@ if ($rf && $rf->getNumberOfParameters() >= 2) {
 }
 check(strpos($src, '/etc/httpd/conf.d/ssl.conf') === FALSE, 'no /etc/httpd/conf.d/ssl.conf left in the script');
 check(function_exists('drop_implicit_remote_root'), 'drop_implicit_remote_root() exists');
-// MariaDB < 10.4 keeps mysql_native_password hashes in Password (authentication_string is
-// empty): compare the effective hash and never match two empty hashes; plain DROP USER
-// (IF EXISTS only exists from MariaDB 10.1.3; the SELECT already proved the account exists).
+// MariaDB < 10.4 guarda los hashes mysql_native_password en Password (authentication_string está
+// vacío): se compara el hash efectivo y nunca se hacen coincidir dos hashes vacíos; DROP USER simple
+// (IF EXISTS solo existe desde MariaDB 10.1.3; el SELECT ya demostró que la cuenta existe).
 $db = new FakeRootDb(TRUE); drop_implicit_remote_root($db); $sel = $db->execs[0];
 check(strpos($sel, "COALESCE(NULLIF(r.authentication_string, ''), r.Password)") !== FALSE
     && strpos($sel, "COALESCE(NULLIF(l.authentication_string, ''), l.Password)") !== FALSE,
@@ -591,19 +591,19 @@ if (function_exists('drop_implicit_remote_root')) {
 check(strpos(file_get_contents($SCRIPT), "'drop-implicit-remote-root'") !== FALSE,
     '--drop-implicit-remote-root option is declared (used by the upgrade scriptlet)');
 
-// ------------------------- install_amp deferred by the tlaniaPBX package (/installamp, T2.5)
-// First boot runs it; the marker is removed only after a successful run (a failure is retried
-// on the next boot), the MariaDB root password (when already set) travels in the environment.
+// ------------------------- install_amp diferido por el paquete tlaniaPBX (/installamp)
+// El primer arranque lo ejecuta; el marcador se elimina solo después de una ejecución exitosa (un fallo se reintenta
+// en el siguiente arranque), la contraseña de root de MariaDB (cuando ya está asignada) viaja en el entorno.
 if (!function_exists('action_installTlaniaPBX')) {
     check(FALSE, 'action_installTlaniaPBX() exists');
 } else {
-    $GLOBALS['g_cli_mode'] = TRUE;      // dialog_infobox prints instead of running dialog(1)
+    $GLOBALS['g_cli_mode'] = TRUE;      // dialog_infobox imprime en lugar de ejecutar dialog(1)
     $marker = "$scratch/installamp"; $ampLog = "$scratch/amp.log"; $ampOut = "$scratch/install.log";
     $amp = "$scratch/install_amp"; $attempts = "$scratch/fb/installamp-attempts";
-    // the default paths of the deferred install, never the real /installamp of this machine
+    // las rutas predeterminadas de la instalación diferida, nunca el /installamp real de esta máquina
     $s2p = "$scratch/sip2pjsip"; $s2pLog = "$scratch/s2p.log";
     $hooks = "$scratch/post-install-amp"; $hooksLog = "$scratch/hooks.log";
-    // systemctl stand-in: logs its argv and whether the hooks already ran (T17.3 restart order)
+    // sustituto de systemctl: registra su argv y si los hooks ya se ejecutaron (orden de reinicio)
     $ctl = "$scratch/systemctl"; $ctlLog = "$scratch/ctl.log";
     $GLOBALS['g_installamp'] = array('marker' => $marker, 'install_amp' => $amp, 'log' => $ampOut,
         'attempts' => $attempts, 'max' => 3, 'sip2pjsip' => $s2p, 'post_install_amp' => $hooks,
@@ -615,7 +615,7 @@ if (!function_exists('action_installTlaniaPBX')) {
     chmod($ctl, 0755);
     file_put_contents($s2p, "#!/bin/sh\nprintf 'S2P %s\\n' \"\$*\" >> ".escapeshellarg($s2pLog)."\nexit \${S2P_RC:-0}\n");
     chmod($s2p, 0755);
-    // post-install-amp runner of tlaniaPBX (F1): logs its argv and whether sip2pjsip already ran
+    // ejecutor post-install-amp de tlaniaPBX: registra su argv y si sip2pjsip ya se ejecutó
     file_put_contents($hooks, "#!/bin/sh\nprintf 'HOOKS %s\\n' \"\$*\" >> ".escapeshellarg($hooksLog)."\n"
         ."[ -e ".escapeshellarg($s2pLog)." ] && echo after-s2p >> ".escapeshellarg($hooksLog)."\n"
         ."echo hooks output\nexit \${HOOKS_RC:-0}\n");
@@ -639,17 +639,17 @@ if (!function_exists('action_installTlaniaPBX')) {
         && strpos(preg_replace('/^PASS.*$/m', '', $l), 'Root.Pw') === FALSE,
         'MariaDB root password in IPBX_INSTALL_DBPASS, not in argv');
     check(strpos((string)@file_get_contents($ampOut), 'install_amp output') !== FALSE, 'install_amp output kept in its log');
-    // stored chan_sip devices are converted after a deferred install_amp too (T4.5, %posttrans path)
+    // los dispositivos chan_sip almacenados también se convierten después de un install_amp diferido (ruta de %posttrans)
     check(read_log($s2pLog) === "S2P --upgrade\n", 'after a successful deferred install_amp: sip2pjsip --upgrade runs once');
-    // the post-install-amp hooks of tlaniaPBX (SSO file of tlania-pbx, F1) run as root after it
+    // los hooks post-install-amp de tlaniaPBX (archivo SSO de tlania-pbx) se ejecutan como root después de él
     check(read_log($hooksLog) === "HOOKS \nafter-s2p\n",
         'after a successful deferred install_amp: post-install-amp runs once, without arguments, after sip2pjsip');
     check(strpos((string)@file_get_contents($ampOut), 'hooks output') !== FALSE, 'post-install-amp output kept in the install log');
-    // T17.3: tlania-asterisk ships no /etc/asterisk, so Asterisk ran without configuration until
-    // install_amp wrote it: a restart (not a reload) of unit.asterisk once the hooks ran
+    // tlania-asterisk no distribuye /etc/asterisk, así que Asterisk se ejecutaba sin configuración hasta que
+    // install_amp la escribía: un reinicio (no una recarga) de unit.asterisk una vez ejecutados los hooks
     check(read_log($ctlLog) === "CTL restart asterisk.service\nafter-hooks\n",
         'after a successful deferred install_amp: Asterisk restarted (platform unit asterisk.service) after the hooks');
-    // a failed restart is reported (install log and output), the deferred install stays done
+    // un reinicio fallido se informa (registro de instalación y salida), la instalación diferida se da por hecha
     @unlink($ctlLog); touch($marker); putenv('CTL_RC=1');
     ob_start(); $r = action_installTlaniaPBX('en', $marker, $amp, $ampOut); $o = ob_get_clean(); putenv('CTL_RC');
     check($r === TRUE && !file_exists($marker) && strpos($o, 'asterisk.service') !== FALSE
@@ -661,19 +661,19 @@ if (!function_exists('action_installTlaniaPBX')) {
     check($r === FALSE && file_exists($marker), 'failed install_amp keeps the marker (retried on the next boot)');
     check(!file_exists($s2pLog), 'failed install_amp: sip2pjsip is not run');
     check(!file_exists($hooksLog), 'failed install_amp: post-install-amp is not run');
-    // a failing runner never blocks the first boot
+    // un ejecutor que falla nunca bloquea el primer arranque
     @unlink($s2pLog); @unlink($hooksLog); touch($marker); putenv('AMP_RC=0'); putenv('HOOKS_RC=4');
     ob_start(); $r = action_installTlaniaPBX('en', $marker, $amp, $ampOut); ob_end_clean();
     check($r === TRUE && !file_exists($marker) && read_log($hooksLog) !== '',
         'a failing post-install-amp does not fail the deferred install'); putenv('HOOKS_RC');
-    // an older tlaniaPBX without the runner: install as before
+    // un tlaniaPBX anterior sin el ejecutor: se instala como antes
     $GLOBALS['g_installamp']['post_install_amp'] = "$scratch/no-such-runner";
     @unlink($hooksLog); touch($marker);
     ob_start(); $r = action_installTlaniaPBX('en', $marker, $amp, $ampOut); ob_end_clean();
     check($r === TRUE && !file_exists($marker) && !file_exists($hooksLog), 'no post-install-amp runner: install as before');
     $GLOBALS['g_installamp']['post_install_amp'] = $hooks;
     @unlink($s2pLog); @unlink($hooksLog);
-    // a failing converter never blocks the first boot (it reports through its own notice)
+    // un convertidor que falla nunca bloquea el primer arranque (informa mediante su propio aviso)
     @unlink($s2pLog); touch($marker); putenv('AMP_RC=0'); putenv('S2P_RC=3');
     ob_start(); $r = action_installTlaniaPBX('en', $marker, $amp, $ampOut); ob_end_clean();
     check($r === TRUE && !file_exists($marker) && read_log($s2pLog) === "S2P --upgrade\n",
@@ -683,8 +683,8 @@ if (!function_exists('action_installTlaniaPBX')) {
     ob_start(); $r = action_installTlaniaPBX('en;touch /x', $marker, $amp, $ampOut); ob_end_clean();
     check(strpos(read_log($ampLog), "--language=en\n") !== FALSE, 'an invalid language falls back to en');
 
-    // bounded retry: every failure is counted; after 3 the boot no longer runs install_amp
-    // (the marker stays for the administrator) and a success clears the counter
+    // reintento acotado: cada fallo se cuenta; tras 3 el arranque ya no ejecuta install_amp
+    // (el marcador permanece para el administrador) y un éxito reinicia el contador
     @unlink($attempts); touch($marker); putenv('AMP_RC=1');
     for ($i = 0; $i < 3; $i++) { ob_start(); action_installTlaniaPBX('en'); ob_end_clean(); }
     check(trim((string)@file_get_contents($attempts)) === '3' && file_exists($marker),
@@ -700,10 +700,10 @@ if (!function_exists('action_installTlaniaPBX')) {
     check($r === TRUE && !file_exists($marker) && !file_exists($attempts),
         'a successful install_amp removes the marker and the attempts counter');
 
-    // --cli init and --init stop (FALSE, exit 1) when the deferred install_amp fails: no password
-    // is applied and tlania-firstboot keeps its markers for the next boot
+    // --cli init y --init se detienen (FALSE, salida 1) cuando falla el install_amp diferido: no se aplica
+    // ninguna contraseña y tlania-firstboot conserva sus marcadores para el siguiente arranque
     $GLOBALS['langs'] = array('ipbxLang' => 'en');
-    // a JWT secret already present: nothing to save (saving chowns to asterisk, root only)
+    // un secreto de firma JWT ya presente: no hay nada que guardar (guardar cambia el propietario a asterisk, solo root)
     $jwt = 'pbxapijwtsecret='.base64_encode(str_repeat('k', 32))."\n";
     file_put_contents("$etc/tlania.conf", $jwt); @unlink("$scratch/mariadb.log"); @unlink($attempts);
     touch($marker); putenv('AMP_RC=1');
@@ -714,7 +714,7 @@ if (!function_exists('action_installTlaniaPBX')) {
     check(read_log("$scratch/mariadb.log") === '' && strpos((string)@file_get_contents("$etc/tlania.conf"), 'mysqlrootpwd') === FALSE,
         '--cli init applies no password after a failed install_amp');
     check(file_exists($marker), '--cli init keeps /installamp after a failed install_amp');
-    // installed system (passwords already set): both used to go on to die() with exit 0
+    // sistema instalado (contraseñas ya asignadas): ambos solían continuar hasta die() con salida 0
     register_shutdown_function(function () {
         if (empty($GLOBALS['in_action'])) return;
         print "FAIL: {$GLOBALS['in_action']} ended the process (exit 0) after a failed install_amp\n";
@@ -734,7 +734,7 @@ if (!function_exists('action_installTlaniaPBX')) {
     @unlink($marker); @unlink($attempts); @unlink("$etc/tlania.conf"); $GLOBALS['g_cli_mode'] = FALSE;
     putenv('AMP_RC');
 }
-// --cli init (answers file of first boot) does the first-boot work of --init too
+// --cli init (archivo de respuestas del primer arranque) también hace el trabajo de primer arranque de --init
 $cliInit = substr($src, strpos($src, 'case "init":'), 2000);
 check(strpos($src, "'post_install_amp' => '/usr/libexec/tlaniapbx/post-install-amp'") !== FALSE,
     'the post-install-amp runner of tlaniaPBX is /usr/libexec/tlaniapbx/post-install-amp');
@@ -743,7 +743,7 @@ check(preg_match("/'certificate'\\s*=> 'generate_self_signed_with_extended_key_u
     '--cli init creates the self-signed certificate like --init');
 check(strpos($src, "'systemctl'   => '/usr/bin/systemctl'") !== FALSE, 'the restart uses /usr/bin/systemctl');
 
-// ------------- T17.3 (W2 review R4): the status of generate_self_signed.sh is not discarded
+// ------------- el estado de salida de generate_self_signed.sh no se descarta
 if (!function_exists('run_generate_self_signed')) {
     check(FALSE, 'run_generate_self_signed() exists');
 } else {
@@ -780,7 +780,7 @@ check(count($warnings) == 0, 'no PHP warning when a spool script removed itself:
 check(!file_exists($self) && !file_exists($other), 'spool scripts are gone after they ran');
 $GLOBALS['g_cli_mode'] = FALSE;
 
-// ----------- T15.7: first boot proposes Spanish (voice of Tania), English stays selectable
+// ----------- el primer arranque propone español (voz de Tania), el inglés sigue siendo seleccionable
 $src = file_get_contents($SCRIPT);
 $body = preg_match('/function action_changeLanguage\(\)\s*\{(.*?)\n\}/s', $src, $m) ? $m[1] : '';
 $set = strpos($body, "putenv('TLANIA_DEFAULT_LANGUAGE=es');");
@@ -791,10 +791,10 @@ check($set !== FALSE && $run !== FALSE && $set < $run,
 check($unset !== FALSE && $unset > $run, 'TLANIA_DEFAULT_LANGUAGE is cleared after the language dialog');
 check(getenv('TLANIA_DEFAULT_LANGUAGE') === FALSE, 'loading the script sets no TLANIA_DEFAULT_LANGUAGE');
 
-// ----------- FX-31: an unattended --cli init leaves a new system in Spanish, not English
-// --cli init never shows the language dialog of --init; without a configured language (a
-// trusted /tmp/ipbx.lang written by tlania-change-language) it applies Spanish (es) to the web
-// GUI, the panel and tlaniaPBX, as asterisk.conf defaultlanguage = es.
+// ----------- un --cli init desatendido deja un sistema nuevo en español, no en inglés
+// --cli init nunca muestra el diálogo de idioma de --init; sin un idioma configurado (un
+// /tmp/ipbx.lang de confianza escrito por tlania-change-language) aplica español (es) a la GUI web,
+// el panel y tlaniaPBX, como defaultlanguage = es de asterisk.conf.
 if (!function_exists('action_cliLanguage') || !function_exists('cli_install_language')) {
     check(FALSE, 'action_cliLanguage() and cli_install_language() exist');
 } else {
@@ -821,7 +821,7 @@ if (!function_exists('action_cliLanguage') || !function_exists('cli_install_lang
         'no configured language: install_amp gets --language=es_ES');
     check(cli_install_language(array('ipbxLang' => 'fr_FR'), TRUE) === 'fr_FR',
         'a configured language reaches install_amp unchanged');
-    // the --cli init flow applies it once the passwords are set; --change never does
+    // el flujo --cli init lo aplica una vez asignadas las contraseñas; --change nunca lo hace
     $cliBody = preg_match('/function action_cliPasswords\(\$opt\)\s*\{(.*?)\n\}/s', file_get_contents($SCRIPT), $m) ? $m[1] : '';
     $init = strpos($cliBody, 'case "init":'); $chg = strpos($cliBody, 'case "change":');
     $web = strpos($cliBody, 'tlania_cli_web_passwd(TRUE, $sAdmin)', (int)$init);
@@ -833,10 +833,10 @@ if (!function_exists('action_cliLanguage') || !function_exists('cli_install_lang
     $GLOBALS['g_cli_mode'] = FALSE;
 }
 
-// ------- spool: a failing script never stops the later ones; the first boot retries it
-// 02-asteriskuser-password.sql fails (the client exits 1); a later .sql and the webmail .sh
-// still run and leave the spool; the failed one stays, apply_updatesql() returns FALSE and
-// says which script failed on the console; record_spool_result() keeps spool-pending.
+// ------- spool: un script que falla nunca detiene a los siguientes; el primer arranque lo reintenta
+// 02-asteriskuser-password.sql falla (el cliente sale con 1); un .sql posterior y el .sh del webmail
+// se ejecutan igualmente y salen del spool; el fallido permanece, apply_updatesql() devuelve FALSE e
+// indica en la consola qué script falló; record_spool_result() conserva spool-pending.
 $GLOBALS['g_cli_mode'] = TRUE;
 $failBin = "$scratch/bin-fail";
 mkdir($failBin, 0700);
@@ -859,7 +859,7 @@ check(file_exists("$spool/10-later.sql"), 'spool: a later .sql that failed too s
 check(strpos($console, "$spool/02-asteriskuser-password.sql") !== FALSE && strpos($console, 'failed') !== FALSE,
     'spool: the console names the failed script: '.trim($console));
 @unlink("$spool/10-later.sql");
-// a later .sql runs once the client works again: the failed one only blocks itself
+// un .sql posterior se ejecuta cuando el cliente vuelve a funcionar: el fallido solo se bloquea a sí mismo
 file_put_contents("$spool/02-asteriskuser-password.sql", "GRANT x;\n");
 $sh = "$spool/zz-ok.sh"; file_put_contents($sh, "exit 0\n");
 $bad = "$spool/03-bad.sh"; file_put_contents($bad, "echo broken; exit 7\n");
@@ -870,7 +870,7 @@ check($ret === FALSE && file_exists($bad) && !file_exists($sh) && !file_exists("
     'spool: a failing .sh stays, the .sql and the later .sh are applied and removed');
 @unlink($bad);
 
-// record_spool_result(): the retry state of the first boot
+// record_spool_result(): el estado de reintento del primer arranque
 @unlink("$scratch/spool-pending");
 if (!function_exists('record_spool_result')) {
     check(FALSE, 'record_spool_result() exists');
@@ -887,11 +887,11 @@ if (!function_exists('record_spool_result')) {
     check($r === FALSE, 'spool: a failure that cannot be recorded fails the caller');
     $GLOBALS['g_spool']['pending'] = "$scratch/spool-pending";
 }
-// both first-boot callers record the result; --apply-spool retries without any dialog
+// ambos invocadores del primer arranque registran el resultado; --apply-spool reintenta sin ningún diálogo
 $src = file_get_contents($SCRIPT);
 $cliBody = preg_match('/function action_cliPasswords\(\$opt\)\s*\{(.*?)\n\}/s', $src, $m) ? $m[1] : '';
 $initBody = preg_match('/function action_initPasswords\(\$opt\)\s*\{(.*?)\n\}/s', $src, $m) ? $m[1] : '';
-// both run the first boot through run_first_boot_init(), which records it
+// ambos ejecutan el primer arranque mediante run_first_boot_init(), que lo registra
 $fbBody = preg_match('/function run_first_boot_init\(array \$aSteps\)\s*\{(.*?)\n\}/s', $src, $m) ? $m[1] : '';
 check(strpos($fbBody, 'if (!record_spool_result(apply_updatesql())) return FALSE;') !== FALSE
     && strpos($cliBody, 'run_first_boot_init(') !== FALSE,
@@ -906,7 +906,7 @@ check(strpos($src, "'/var/lib/tlania/modules/.lock'") !== FALSE
     && strpos($src, "'/var/lib/tlania-firstboot/spool-pending'") !== FALSE,
     'spool: the lock of tlania-module-sync and the first-boot marker are the installed paths');
 
-// the lock of tlania-module-sync: while another holder has it, no script runs
+// el bloqueo de tlania-module-sync: mientras otro lo tenga, no se ejecuta ningún script
 $held = "$spool/held.sh"; $heldRan = "$scratch/held-ran";
 file_put_contents($held, "touch ".escapeshellarg($heldRan)."\nexit 0\n");
 @mkdir("$scratch/modules", 0700);
@@ -926,17 +926,17 @@ flock($lk, LOCK_UN); fclose($lk);
 ob_start(); $ret = apply_updatesql($spool); ob_end_clean();
 putenv("PATH=$bin");
 check($ret === TRUE && file_exists($heldRan) && !file_exists($held), 'lock: once released the script runs');
-// a missing lock directory is created (as tlania-module-sync does)
+// un directorio de bloqueo ausente se crea (como hace tlania-module-sync)
 $GLOBALS['g_spool']['lock'] = "$scratch/newdir/modules/.lock";
 ob_start(); $ret = apply_updatesql($spool); ob_end_clean();
 check($ret === TRUE && file_exists("$scratch/newdir/modules/.lock"), 'lock: a missing lock directory is created');
 $GLOBALS['g_spool']['lock'] = "$scratch/modules/.lock";
 $GLOBALS['g_cli_mode'] = FALSE;
 
-// ------------------------------------------- fatal paths: message on stderr, exit status 1
-// die("...")/exit("...") print on stdout and exit with 0: tlania-firstboot, change-passwords
-// and the systemd unit took a fatal error for a success. Each one runs in a child process
-// (exit ends it); systemctl is replaced by a stand-in that fails or succeeds.
+// ------------------------------------------- rutas fatales: mensaje en stderr, estado de salida 1
+// die("...")/exit("...") imprimen en stdout y salen con 0: tlania-firstboot, change-passwords
+// y la unidad de systemd tomaban un error fatal por un éxito. Cada uno se ejecuta en un proceso hijo
+// (exit lo termina); systemctl se sustituye por un doble que falla o tiene éxito.
 function run_fatal($sSrcFile, $sCall)
 {
     global $scratch;
@@ -974,13 +974,13 @@ foreach ($fatals as $f) {
     check(strpos($sErr, $f[2]) !== FALSE && strpos($sOut, $f[2]) === FALSE,
         "fatal ($f[3]): the message goes to stderr, not stdout");
 }
-// previous behaviour kept: MariaDB already running (or started) -> no message, exit 0
+// comportamiento anterior conservado: MariaDB ya en ejecución (o iniciada) -> sin mensaje, salida 0
 list($rc, $sOut, $sErr) = run_fatal("$scratch/ap-ctlok.php", 'var_dump(check_mysql_running());');
 check($rc === 0 && $sErr === '' && strpos($sOut, 'FATAL') === FALSE,
     'MariaDB active: check_mysql_running() goes on (exit 0, nothing on stderr)');
 check(preg_match('/\b(die|exit)\s*\(\s*["\']/', file_get_contents($SCRIPT)) === 0,
     'no die("...")/exit("...") left: a message never travels with exit status 0');
-// the real entry point (Console_Getopt of php-pear): --cli without a parameter fails with 1
+// el punto de entrada real (Console_Getopt de php-pear): --cli sin parámetro falla con 1
 if (@include_once 'Console/Getopt.php') {
     $p = proc_open(array(PHP_BINARY, $SCRIPT, '--cli'), array(0 => array('file', '/dev/null', 'r'),
         1 => array('file', "$scratch/main.stdout", 'w'), 2 => array('file', "$scratch/main.stderr", 'w')), $pipes);
@@ -992,12 +992,12 @@ if (@include_once 'Console/Getopt.php') {
 }
 
 // ------------- first boot resumable per step (--init, --cli init)
-// The MariaDB root password reaches /etc/tlania.conf before the later steps (spool, certificate,
-// web admin password). A later step that failed left "Password configuration already present."
-// (exit 0) for every later boot: tlania-firstboot removed pending and the web admin password was
-// never set. Now the finished steps are recorded (root 0600, under /var/lib/tlania-firstboot/)
-// until the last one succeeds; a re-run skips them and completes the others without asking for
-// or changing the MariaDB password; "already present" (exit 0) only once everything is done.
+// La contraseña de root de MariaDB llega a /etc/tlania.conf antes de los pasos posteriores (spool, certificado,
+// contraseña del administrador web). Un paso posterior que fallaba dejaba "Password configuration already present."
+// (salida 0) en cada arranque posterior: tlania-firstboot eliminaba pending y la contraseña del administrador web
+// nunca se asignaba. Ahora los pasos terminados se registran (root 0600, bajo /var/lib/tlania-firstboot/)
+// hasta que el último tiene éxito; una nueva ejecución los omite y completa los demás sin pedir
+// ni cambiar la contraseña de MariaDB; "already present" (salida 0) solo cuando todo está hecho.
 check(strpos($src, "'state' => '/var/lib/tlania-firstboot/init-steps'") !== FALSE,
     'first boot: the step state is /var/lib/tlania-firstboot/init-steps');
 $jwtLine = 'pbxapijwtsecret='.base64_encode(str_repeat('k', 32))."\n";
@@ -1014,7 +1014,7 @@ if (!function_exists('run_first_boot_init')) {
     $calls = array('mariadb' => 0, 'cyrus' => 0, 'certificate' => 0, 'web' => 0);
     $webOk = FALSE; $cyrusOk = TRUE;
     $fbSteps = array(
-        // as tlania_cli_mysql_passwd(): the password is saved as soon as it is set
+        // como tlania_cli_mysql_passwd(): la contraseña se guarda en cuanto se asigna
         'mariadb' => function () use (&$calls) {
             $calls['mariadb']++;
             global $etc;
@@ -1028,7 +1028,7 @@ if (!function_exists('run_first_boot_init')) {
         ob_start(); $r = run_first_boot_init($fbSteps); $o = ob_get_clean();
         return array($r, $o);
     };
-    // 1. fresh system; the web admin password step fails after MariaDB succeeded
+    // 1. sistema nuevo; el paso de la contraseña del administrador web falla después de que MariaDB tuvo éxito
     file_put_contents("$etc/tlania.conf", $jwtLine);
     list($r, $o) = $fbRun();
     $k = load_keys();
@@ -1041,7 +1041,7 @@ if (!function_exists('run_first_boot_init')) {
     $st = is_file($fbState) ? file($fbState, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : array();
     check(in_array('cyrus', $st) && in_array('certificate', $st) && !in_array('web', $st),
         'first boot: the state records the certificate as done and the web password as missing: '.implode(',', $st));
-    // 2. re-run: resumes, MariaDB not asked or changed, certificate skipped, web completed
+    // 2. nueva ejecución: se reanuda, no se pide ni cambia MariaDB, se omite el certificado, se completa la contraseña web
     $webOk = TRUE;
     list($r, $o) = $fbRun();
     $k = load_keys();
@@ -1057,22 +1057,22 @@ if (!function_exists('run_first_boot_init')) {
     check($r === NULL && strpos($o, 'Password configuration already present.') !== FALSE
         && $calls === array('mariadb' => 1, 'cyrus' => 1, 'certificate' => 1, 'web' => 2),
         'first boot complete: "already present" (exit 0) and no step runs');
-    // 4. a system configured before this state existed (no state file): complete
+    // 4. un sistema configurado antes de que existiera este estado (sin archivo de estado): completo
     file_put_contents("$etc/tlania.conf", "mysqlrootpwd=$ROOTPW\n");
     list($r, $o) = $fbRun();
     check($r === NULL && $calls['web'] === 2, 'configured system without step state: "already present"');
-    // 5. every step recorded (the final unlink did not happen): complete as well
+    // 5. todos los pasos registrados (no ocurrió el unlink final): también completo
     file_put_contents($fbState, "cyrus\ncertificate\nweb\n"); chmod($fbState, 0600);
     list($r, $o) = $fbRun();
     check($r === NULL && $calls['web'] === 2, 'every step recorded: "already present"');
-    // 6. stopped right after MariaDB (state empty): the certificate and the web password run
+    // 6. detenido justo después de MariaDB (estado vacío): se ejecutan el certificado y la contraseña web
     file_put_contents($fbState, ''); chmod($fbState, 0600);
     list($r, $o) = $fbRun();
     check($r === TRUE && $calls === array('mariadb' => 1, 'cyrus' => 2, 'certificate' => 2, 'web' => 3) && !file_exists($fbState),
         'stopped after MariaDB: Cyrus, certificate and web password completed, MariaDB not asked: '.json_encode($calls));
-    // 6b. the Cyrus admin password (saslpasswd2) fails right after the MariaDB password was saved
-    // (verifier probe p1.php "cyrus"). Before: the state stayed empty, the Cyrus step was part of
-    // the MariaDB step, and every later run skipped it: the Cyrus account was never created.
+    // 6b. la contraseña de administrador de Cyrus (saslpasswd2) falla justo después de guardar la contraseña de MariaDB.
+    // Antes: el estado quedaba vacío, el paso de Cyrus formaba parte del paso de MariaDB, y
+    // toda ejecución posterior lo omitía: la cuenta de Cyrus nunca se creaba.
     file_put_contents("$etc/tlania.conf", $jwtLine); @unlink($fbState);
     $calls = array('mariadb' => 0, 'cyrus' => 0, 'certificate' => 0, 'web' => 0);
     $cyrusOk = FALSE;
@@ -1089,12 +1089,12 @@ if (!function_exists('run_first_boot_init')) {
         'first boot re-run after a Cyrus failure: Cyrus retried (MariaDB not), then the rest: '.json_encode($calls).' '.trim($o));
     ob_start(); $r = run_first_boot_init($fbSteps); $o = ob_get_clean();
     check($r === NULL && $calls['cyrus'] === 2, 'first boot after the Cyrus retry: "already present"');
-    // a state of 5.0.0.17 (no cyrus line): the Cyrus step runs again on the resume
+    // un estado de 5.0.0.17 (sin línea cyrus): el paso de Cyrus se ejecuta de nuevo al reanudar
     file_put_contents($fbState, "certificate\n"); chmod($fbState, 0600);
     ob_start(); $r = run_first_boot_init($fbSteps); $o = ob_get_clean();
     check($r === TRUE && $calls['cyrus'] === 3 && $calls['certificate'] === 1 && $calls['web'] === 2,
         'state without a cyrus line: the Cyrus step is completed on the resume: '.json_encode($calls));
-    // 7. the state cannot be recorded: nothing is changed (MariaDB not touched), FALSE
+    // 7. el estado no se puede registrar: no se cambia nada (MariaDB no se toca), FALSE
     file_put_contents("$etc/tlania.conf", $jwtLine);
     $GLOBALS['g_firstboot']['state'] = "$scratch/no-such-dir/init-steps";
     ob_start(); $r = run_first_boot_init($fbSteps); $o = ob_get_clean();
@@ -1104,7 +1104,7 @@ if (!function_exists('run_first_boot_init')) {
     $GLOBALS['g_spool']['dir'] = $savedSpoolDir;
     $GLOBALS['g_cli_mode'] = FALSE;
 }
-// --init and --cli init both go through the resumable steps; --init asks only for what is missing
+// --init y --cli init pasan ambos por los pasos reanudables; --init pregunta solo lo que falta
 $src = file_get_contents($SCRIPT);
 $cliBody = preg_match('/function action_cliPasswords\(\$opt\)\s*\{(.*?)\n\}/s', $src, $m) ? $m[1] : '';
 $initBody = preg_match('/function action_initPasswords\(\$opt\)\s*\{(.*?)\n\}/s', $src, $m) ? $m[1] : '';
@@ -1113,15 +1113,15 @@ check(strpos($cliBody, 'run_first_boot_init(') !== FALSE && strpos($initBody, 'r
 check(strpos($initBody, "'mariadb'") !== FALSE && strpos($initBody, 'tlania_prompt_mysql_passwd(FALSE)') !== FALSE
     && strpos($initBody, 'tlania_prompt_web_passwd(FALSE)') !== FALSE,
     '--init: the MariaDB dialog is a step of its own (skipped on a resume), the web dialog another');
-// the Cyrus admin password is a step of its own in both callers, with the saved MariaDB password
+// la contraseña de administrador de Cyrus es un paso propio en ambos invocadores, con la contraseña de MariaDB guardada
 check(strpos($cliBody, "'cyrus'") !== FALSE && strpos($initBody, "'cyrus'") !== FALSE
     && strpos($cliBody, 'tlania_cli_mysql_passwd($sMariaDB, FALSE)') !== FALSE,
     '--cli init and --init: the Cyrus password is a resumable step, not part of the MariaDB step');
 $cyFn = preg_match('/function first_boot_cyrus_passwd\(\)\s*\{(.*?)\n\}/s', $src, $m) ? $m[1] : '';
 check(strpos($cyFn, "mysqlrootpwd") !== FALSE && strpos($cyFn, 'set_cyrus_password(') !== FALSE,
     'first boot Cyrus step: saslpasswd2 with the MariaDB root password saved in /etc/tlania.conf');
-// the real --cli init in a child process: MariaDB password set, certificate done, web password
-// missing (the database is unreachable here: port 1). Before: "already present", exit 0.
+// el --cli init real en un proceso hijo: contraseña de MariaDB asignada, certificado hecho, contraseña web
+// ausente (la base de datos no es alcanzable aquí: puerto 1). Antes: "already present", salida 0.
 $fbE2e = "$scratch/fb-e2e"; mkdir($fbE2e, 0700);
 file_put_contents("$fbE2e/tlania.conf", $jwtLine."mysqlrootpwd=Maria.Pw-1\n");
 file_put_contents("$fbE2e/init-steps", "cyrus\ncertificate\n"); chmod("$fbE2e/init-steps", 0600);

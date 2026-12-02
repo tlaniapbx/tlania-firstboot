@@ -18,29 +18,29 @@
 #
 # SPDX-FileCopyrightText: 2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>
 # SPDX-License-Identifier: GPL-2.0-or-later
-# shellcheck disable=SC2016  # check() evaluates its condition text later, in eval
-# Installed tlania-firstboot, as root (T15.4b Verify; R4, R8, D40), with the built .deb of
-# $TLANIA_DEB_DIR and dpkg:
-#  1. clean install: /etc/tlania.conf created 0600 (only the default cyrususerpwd line when
-#     MariaDB already has its system database), pending set, "tlania-firstboot --needed"
-#     true, compat SQL queued while MariaDB has no asteriskcdrdb, both units enabled and,
-#     under systemd, not started;
-#  2. asteriskcdrdb present in MariaDB's data directory: the compat SQL is not queued;
-#     a symlink planted at the queued file is replaced, never followed, and a spool others
-#     can write is not used (L34 rule 1);
-#  3. upgrade (a repacked higher version) on a configured system: pending not set again,
-#     "--needed" false, /etc/tlania.conf byte-identical, the compat SQL not queued (only the
-#     first boot applies the spool, F5); with MariaDB up an implicit root@'%' is dropped,
-#     and a drop that fails does not fail the upgrade; a file without cyrususerpwd gets
-#     the default line appended, as the RPM did;
-#  4. remove: unit files gone (their enable links stay until purge, as dh_installsystemd
-#     does), markers, spool, the answers file and /etc/tlania.conf kept;
-#  5. purge: enable links, /var/lib/tlania-firstboot, the answers file
-#     (/etc/tlania-firstboot.answers, plaintext passwords) and the queued SQL gone, the spool
-#     kept while another file is queued in it and removed when empty, /etc/tlania.conf kept.
-# The package is left installed and /etc/tlania.conf, the answers file, the markers and the spool are restored
-# on exit. Runs in CI (.github/ci/asroot) without systemd as PID 1; the "not started" checks
-# need systemd and run in a tlania/base:deb13 container.
+# shellcheck disable=SC2016  # check() evalúa el texto de su condición más adelante, con eval
+# tlania-firstboot instalado, como root, con el .deb construido de
+# $TLANIA_DEB_DIR y dpkg:
+#  1. instalación limpia: /etc/tlania.conf se crea 0600 (solo la línea predeterminada cyrususerpwd cuando
+#     MariaDB ya tiene su base de datos del sistema), pending activado, "tlania-firstboot --needed"
+#     verdadero, SQL de compatibilidad encolado mientras MariaDB no tenga asteriskcdrdb, ambas unidades habilitadas y,
+#     bajo systemd, sin iniciar;
+#  2. asteriskcdrdb presente en el directorio de datos de MariaDB: el SQL de compatibilidad no se encola;
+#     un enlace simbólico plantado en el archivo encolado se reemplaza, nunca se sigue, y un spool que otros
+#     puedan escribir no se usa;
+#  3. actualización (una versión superior reempaquetada) en un sistema configurado: pending no se activa de nuevo,
+#     "--needed" falso, /etc/tlania.conf idéntico byte por byte, el SQL de compatibilidad no se encola (solo el
+#     primer arranque aplica el spool); con MariaDB activo se elimina un root@'%' implícito,
+#     y un fallo al eliminarlo no hace fallar la actualización; a un archivo sin cyrususerpwd se le agrega
+#     la línea predeterminada, como hacía el RPM;
+#  4. remove: los archivos de unidad desaparecen (sus enlaces de habilitación permanecen hasta purge, como hace dh_installsystemd),
+#     los marcadores, el spool, el archivo de respuestas y /etc/tlania.conf se conservan;
+#  5. purge: desaparecen los enlaces de habilitación, /var/lib/tlania-firstboot, el archivo de respuestas
+#     (/etc/tlania-firstboot.answers, contraseñas en texto plano) y el SQL encolado, el spool
+#     se conserva mientras haya otro archivo en cola y se elimina cuando queda vacío, /etc/tlania.conf se conserva.
+# El paquete queda instalado y /etc/tlania.conf, el archivo de respuestas, los marcadores y el spool se restauran
+# al salir. Se ejecuta en CI (.github/ci/asroot) sin systemd como PID 1; las comprobaciones de "no iniciado"
+# necesitan systemd y se ejecutan en un contenedor tlania/base:deb13.
 set -u
 top=$(cd "$(dirname "$0")/.." && pwd)
 pass=0; fail=0
@@ -64,12 +64,12 @@ state=/var/lib/tlania-firstboot
 spool=/var/spool/tlania-mysqldbscripts
 sql=$spool/02-asteriskuser-password.sql
 step=/usr/libexec/tlania-firstboot/tlania-firstboot
-# shellcheck disable=SC2034  # used in the check conditions (eval)
+# shellcheck disable=SC2034  # se usa en las condiciones de check (eval)
 compat=/usr/share/tlania-firstboot/compat-dbscripts/02-asteriskuser-password.sql
 units="tlania-firstboot.service amportal-reload.service"
 T=$(mktemp -d)
 
-# the administrator's state, restored on exit (the test also runs on a lab system)
+# el estado del administrador, que se restaura al salir (la prueba también se ejecuta en un sistema de laboratorio)
 [ -e "$conf" ] && cp -a "$conf" "$T/conf.orig"
 [ -e "$answers" ] && cp -a "$answers" "$T/answers.orig"
 [ -d "$state" ] && cp -a "$state" "$T/state.orig"
@@ -95,7 +95,7 @@ enabled() { [ -L "/etc/systemd/system/default.target.wants/$1" ]; }
 needed() { "$step" --needed; }
 [ -e /installamp ] && echo "NOTE: /installamp exists: --needed is true for it as well"
 
-# 1. clean install
+# 1. instalación limpia
 dpkg --purge "$P" >/dev/null 2>&1
 rm -f "$conf"; rm -rf "$state"
 out=$(dpkg -i "$deb" 2>&1); rc=$?
@@ -123,7 +123,7 @@ for u in $units; do
 done
 systemd_up || echo "NOTE: systemd is not PID 1: the 'not started' checks run in a tlania/base:deb13 container"
 
-# 2. asteriskcdrdb present: nothing queued
+# 2. asteriskcdrdb presente: nada se encola
 if [ -n "$datadir" ] && [ -d "$datadir" ] && [ ! -e "$datadir/asteriskcdrdb" ]; then
     fakedb=$datadir/asteriskcdrdb
     mkdir "$fakedb"; rm -f "$sql"
@@ -134,8 +134,8 @@ else
     echo "NOTE: MariaDB data directory unknown or asteriskcdrdb exists: step 2 not run"
 fi
 
-# 2b. root-safety (L34 rule 1): a symlink planted at the queued file is replaced, never
-#     followed; a spool that others can write is not used
+# 2b. seguridad de root: un enlace simbólico plantado en el archivo encolado se reemplaza, nunca se
+#     sigue; un spool que otros puedan escribir no se usa
 cdb_missing() { [ -z "$datadir" ] || [ ! -d "$datadir/asteriskcdrdb" ]; }
 if cdb_missing && [ -e "$state/pending" ]; then
     echo victim > "$T/victim"
@@ -151,7 +151,7 @@ if cdb_missing && [ -e "$state/pending" ]; then
     dpkg -i "$deb" >/dev/null 2>&1
 fi
 
-# 3. upgrade on a configured system
+# 3. actualización en un sistema configurado
 dpkg-deb -R "$deb" "$T/up"
 sed -i "s/^Version: .*/Version: ${ver}.1/" "$T/up/DEBIAN/control"
 dpkg-deb -b "$T/up" "$T/up.deb" >/dev/null
@@ -160,8 +160,8 @@ cp -a "$conf" "$T/conf.configured"
 rm -f "$state/pending"
 [ -f "$sql" ] && mv "$sql" "$T/queued.sql"
 sock=/run/mysqld/mysqld.sock
-# MariaDB up: an implicit root@'%' with the hash of root@localhost, as older versions left it
-# (root reaches MariaDB through its unix_socket, so the password in the file does not matter)
+# MariaDB activo: un root@'%' implícito con el hash de root@localhost, como lo dejaban las versiones anteriores
+# (root llega a MariaDB mediante su unix_socket, así que la contraseña del archivo no importa)
 planted=
 if [ -S "$sock" ] && mariadb -u root -Nse "select 1" >/dev/null 2>&1 \
         && [ "$(mariadb -u root -Nse "select count(*) from mysql.user where User='root' and Host='%'")" = 0 ]; then
@@ -172,7 +172,7 @@ if [ -S "$sock" ] && mariadb -u root -Nse "select 1" >/dev/null 2>&1 \
 fi
 out=$(dpkg -i "$T/up.deb" 2>&1); rc=$?
 if cdb_missing; then
-    # F5 (L34): only the first boot applies the spool; a configured system never queues
+    # solo el primer arranque aplica el spool; un sistema configurado nunca encola
     check "configured system without asteriskcdrdb: compat SQL not queued, applied or reported (F5)" \
         '[ ! -e "$sql" ] && grep -qE "compat grants of asteriskuser (applied|were not applied)" <<< "$out"'
 fi
@@ -190,8 +190,8 @@ elif [ ! -S "$sock" ]; then
 else
     echo "NOTE: MariaDB up but root@'%' could not be planted: the drop itself is not checked"
 fi
-# a failing drop never fails the package (dpkg resets PATH, so the failure is made by
-# unpacking, then taking the execute bit away before configure)
+# un fallo al eliminar nunca hace fallar el paquete (dpkg restablece PATH, así que el fallo se provoca
+# desempaquetando y quitando el bit de ejecución antes de configure)
 if [ -S "$sock" ]; then
     dpkg --unpack "$T/up.deb" >/dev/null 2>&1
     chmod 0644 /usr/bin/tlania-admin-passwords
@@ -211,8 +211,8 @@ touch "$state/firewall-pending"
 ( umask 077; printf 'TLANIA_MARIADB_PASSWORD=a\nTLANIA_ADMIN_PASSWORD=b\n' > "$answers" )
 out=$(dpkg -r "$P" 2>&1); rc=$?
 check "remove exits 0, package in config-files" '[ $rc = 0 ] && [ "$(status)" = config-files ]' || echo "$out" | tail -20
-# Debian keeps the enable links of a removed unit until purge (dh_installsystemd); with the
-# unit file gone nothing runs at boot
+# Debian conserva los enlaces de habilitación de una unidad eliminada hasta purge (dh_installsystemd); con el
+# archivo de la unidad ausente no se ejecuta nada en el arranque
 for u in $units; do
     check "remove: $u unit file gone, never run at boot" '[ ! -e "/usr/lib/systemd/system/$u" ]'
 done
@@ -221,7 +221,7 @@ check "remove: /etc/tlania.conf kept byte-identical" 'cmp -s "$conf" "$T/conf.co
 check "remove: queued compat SQL kept" '[ -f "$sql" ]'
 check "remove: the answers file kept (the first boot resumes from it)" '[ -f "$answers" ]'
 
-# 5. purge: the spool stays while another file is queued, goes when empty
+# 5. purge: el spool permanece mientras haya otro archivo en cola y desaparece cuando queda vacío
 touch "$spool/zz-other.sql"
 out=$(dpkg --purge "$P" 2>&1); rc=$?
 check "purge exits 0, package gone" '[ $rc = 0 ] && [ -z "$(status)" ]' || echo "$out" | tail -20
@@ -234,7 +234,7 @@ check "purge: /etc/tlania.conf kept byte-identical" 'cmp -s "$conf" "$T/conf.con
 check "purge: the answers file (plaintext passwords) removed" '[ ! -e "$answers" ]'
 rm -f "$spool/zz-other.sql"
 dpkg -i "$deb" >/dev/null 2>&1
-# shellcheck disable=SC2034  # rc is read in the check condition (eval)
+# shellcheck disable=SC2034  # rc se lee en la condición de check (eval)
 dpkg --purge "$P" >/dev/null 2>&1; rc=$?
 check "purge with nothing else queued: spool removed" '[ $rc = 0 ] && [ ! -e "$spool" ]'
 check "purge: /etc/tlania.conf still there" '[ -f "$conf" ]'
