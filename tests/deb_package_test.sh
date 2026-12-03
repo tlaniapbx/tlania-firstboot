@@ -57,9 +57,9 @@ for p in mariadb-server mariadb-client dialog cracklib-runtime sqlite3 kbd sasl2
          openssl php-cli php-pear php8.4-cli php8.4-mysql php8.4-sqlite3; do
     check "Depends names $p" 'depends "$p"'
 done
-check "Depends: tlania-config-helpers (>= 5.0.0.10) (platform layer, D42)" \
+check "Depends: tlania-config-helpers (>= 5.0.0.10) (platform layer)" \
     'tr "," "\n" <<< "$dep" | grep -qE "^ *tlania-config-helpers \(>= 5\.0\.0\.10\)"'
-check "no dependency on tlania-framework (D42: firstboot works without it)" '! depends tlania-framework'
+check "no dependency on tlania-framework (firstboot works without it)" '! depends tlania-framework'
 check "R3: no Provides/Replaces/Breaks/Conflicts" '[ -z "$(for f in Provides Replaces Breaks Conflicts; do field $f; done)" ]'
 check "R3: no relation names issabel or elastix" '! { field Depends; field Recommends; field Suggests; } | grep -qiE "issabel|elastix"'
 
@@ -97,11 +97,11 @@ for s in postinst prerm postrm; do
     check "$s: unknown argument fails" 'grep -q "called with unknown argument" "$T/ctl/$s"'
 done
 # reglas de seguridad de root para los scripts del mantenedor
-check "L34 rule 2: no maintainer script passes a MariaDB password in argv" \
+check "rule 2: no maintainer script passes a MariaDB password in argv" \
     '! cat "$T/ctl/postinst" "$T/ctl/postrm" | grep -v "^[[:space:]]*#" | grep -qE "(mysql|mariadb)[^|;]* (-p|--password)"'
-check "L34 rule 3: no lock file in /run/lock" '! grep -rq "/run/lock" "$T/ctl" "$T/root"'
-check "L34 rule 4: no conffile (nothing a helper edits is a dpkg conffile)" '[ ! -s "$T/ctl/conffiles" ]'
-check "L34 rule 1: postinst queues into the spool only when it is root-owned, and replaces the target" \
+check "rule 3: no lock file in /run/lock" '! grep -rq "/run/lock" "$T/ctl" "$T/root"'
+check "rule 4: no conffile (nothing a helper edits is a dpkg conffile)" '[ ! -s "$T/ctl/conffiles" ]'
+check "rule 1: postinst queues into the spool only when it is root-owned, and replaces the target" \
     'grep -q "stat -c %u \"\$spool\"" "$T/ctl/postinst" && grep -q "rm -f \"\$spool/" "$T/ctl/postinst"'
 check "F5: postinst queues the compat SQL only while the first boot is pending" \
     'grep -B1 "queue_compat_sql$" "$T/ctl/postinst" | grep -q "\$state/pending"'
