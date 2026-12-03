@@ -762,7 +762,7 @@ if (!function_exists('run_generate_self_signed')) {
         'the installed generate_self_signed.sh path is /usr/libexec/tlania-firstboot/');
 }
 
-// ------------------- F2: a spool shell script may remove itself (tlania-webmail-config does)
+// ------------------- un script de shell del spool puede eliminarse a sí mismo (lo hace tlania-webmail-config)
 $GLOBALS['g_cli_mode'] = TRUE;
 file_put_contents("$etc/tlania.conf", "mysqlrootpwd=$ROOTPW\n");
 $self = "$spool/roundcubedb_webmail.sh";
