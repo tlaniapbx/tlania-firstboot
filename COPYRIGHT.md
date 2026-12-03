@@ -51,5 +51,4 @@ derechos de autor.
 «(GPL) Version 2»; etiqueta SPDX en la línea 16; sin cláusula de versión posterior). Es un script
 independiente que `tlania-firstboot` inicia como proceso propio (`tlania-firstboot:50`), no código
 enlazado con el resto del paquete, que se declara GPL-3.0-or-later. Aquí no se decide si esa
-combinación es compatible: está señalada para revisión legal (tlania-distro,
-`docs/legal/LEGAL-RISKS.md`).
+combinación es compatible: está señalada para revisión legal (`tlania-distro/docs/legal/LEGAL-RISKS.md`).
