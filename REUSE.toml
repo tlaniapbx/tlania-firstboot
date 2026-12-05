@@ -7,16 +7,39 @@ version = 1
 # debian/copyright) or by path: S19 header-text rule (no header -> not assigned).
 
 # media: logo and art have no documented license or author (media incident MED-01)
+# files without header or tag: license not determined; holder not asserted per file (see COPYRIGHT.md, incident register unresolved-licenses.csv)
+
+# --- UL-058, decisión del propietario D-A (2026-12-04): texto heredado de IssabelFoundation/firstboot (master,
+# 19865a6) sin aviso propio, idénticos a un archivo del historial del origen. Concesión del origen: README.md:24,
+# «GPLv2 or Later» («either version 2 of the License, or (at your option) any later version»). Registro:
+# tlania-distro docs/legal/LICENSE-POLICY.md, sección 6.
 [[annotations]]
 path = [
-  "docs/images/cenefa-greca-escalonada-01.webp",
-  "docs/images/tlania-logo.webp",
+  "compat-dbscripts/02-asteriskuser-password.sql",
 ]
 precedence = "closest"
-SPDX-FileCopyrightText = "NOASSERTION"
-SPDX-License-Identifier = "LicenseRef-Tlania-Unresolved"
+SPDX-FileCopyrightText = "Issabel Foundation and contributors"
+SPDX-License-Identifier = "GPL-2.0-or-later"
 
-# files without header or tag: license not determined; holder not asserted per file (see COPYRIGHT.md, incident register unresolved-licenses.csv)
+# --- UL-058, decisión del propietario D-A (2026-12-04): texto heredado de IssabelFoundation/firstboot (master,
+# 19865a6) sin aviso propio, con cambios de Tlania (titular adicional con los años de sus commits). Concesión del
+# origen: README.md:24, «GPLv2 or Later» («either version 2 of the License, or (at your option) any later
+# version»). Registro: tlania-distro docs/legal/LICENSE-POLICY.md, sección 6.
+[[annotations]]
+path = [
+  "README.md",
+  "change-passwords",
+  "generate_self_signed.sh",
+  "tlania-firstboot",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = ["Issabel Foundation and contributors", "2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>"]
+SPDX-License-Identifier = "GPL-2.0-or-later"
+
+# --- UL-058, decisión del propietario D-B (2026-12-04): historial solo de Tlania. Cada archivo se comparó con
+# todo el historial de IssabelFoundation/firstboot (master, 19865a6) por contenido, ruta, nombre y similitud de
+# texto >= 0.6 sin encontrar contraparte. Licencia del repositorio y titular de Tlania. Registro: tlania-distro
+# docs/legal/LICENSE-POLICY.md, sección 6.
 [[annotations]]
 path = [
   ".github/ci/asroot",
@@ -28,12 +51,8 @@ path = [
   ".gitleaks.toml",
   "CONTRIBUTING.md",
   "NOTICE",
-  "README.md",
   "SECURITY.md",
   "THIRD_PARTY.md",
-  "amportal-reload.service",
-  "change-passwords",
-  "compat-dbscripts/02-asteriskuser-password.sql",
   "debian/change-passwords.8",
   "debian/changelog",
   "debian/control",
@@ -46,22 +65,19 @@ path = [
   "debian/tlania-firstboot.manpages",
   "debian/tlania-firstboot.postinst",
   "debian/tlania-firstboot.postrm",
-  "generate_self_signed.sh",
-  "tests/admin_passwords_test.php",
-  "tests/deb_lifecycle_test.sh",
-  "tests/deb_package_test.sh",
-  "tests/depends_test.sh",
-  "tests/firstboot_run_test.sh",
-  "tests/firstboot_unit_test.sh",
-  "tests/no_external_endpoints_test.sh",
   "tests/no_issabel/keep.txt",
-  "tests/no_issabel/no_issabel_check.py",
-  "tests/no_issabel_test.sh",
-  "tests/no_patreon_dialog_test.sh",
-  "tests/self_signed_test.sh",
-  "tlania-firstboot",
-  "tlania-firstboot.service",
 ]
 precedence = "closest"
-SPDX-FileCopyrightText = "NOASSERTION"
-SPDX-License-Identifier = "LicenseRef-Tlania-Unresolved"
+SPDX-FileCopyrightText = "2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>"
+SPDX-License-Identifier = "GPL-2.0-or-later"
+
+# --- UL-058, decisión del propietario D-D (2026-12-04): logotipo y arte de grecas de Tlania (MED-01). Registro:
+# tlania-distro docs/legal/LICENSE-POLICY.md, sección 6.
+[[annotations]]
+path = [
+  "docs/images/cenefa-greca-escalonada-01.webp",
+  "docs/images/tlania-logo.webp",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>"
+SPDX-License-Identifier = "CC-BY-SA-4.0"
