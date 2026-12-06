@@ -71,6 +71,7 @@ sip2pjsip tlaniapbx /usr/libexec/tlaniapbx, run after install_amp only when pres
 post-install-amp tlaniapbx /usr/libexec/tlaniapbx, run after install_amp only when present
 asterisk tlania-asterisk the PBX engine install_amp configures
 fwconfig tlania-security the firewall step runs only when tlania-security is installed
+fb_client tlania-security the Fail2Ban local networks step runs only when tlania-security installed it (-x check)
 a2ensite tlania-framework apache2 (a dependency of tlania-framework); run only when its tlania-ssl site file exists
 create_fop2_manager_user.pl - FOP2 is not packaged: run only when /usr/local/fop2 exists"
 deployed_pkg() { awk -v c="$1" '$1 == c { print $2 }' <<< "$DEPLOYED"; }
