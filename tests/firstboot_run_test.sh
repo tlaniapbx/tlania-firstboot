@@ -103,6 +103,7 @@ EOF
 cat > "$tmp/bin/fb_client" <<'EOF'
 #!/bin/bash
 echo "fb_client $*" >> "$LOG"
+[ -n "$FB_CLIENT_SLEEP" ] && sleep "$FB_CLIENT_SLEEP"
 exit "${FB_CLIENT_RC:-0}"
 EOF
 # nft: registra argv y, para "-f -", la primera tabla del conjunto de reglas leído por stdin; NFT_RC lo hace fallar
@@ -135,7 +136,7 @@ run() { # [argumentos de tlania-firstboot]
         TLANIA_FIRSTBOOT_PENDING="$pending" TLANIA_FIRSTBOOT_FW_PENDING="$fwpending" \
         TLANIA_FIRSTBOOT_SPOOL_PENDING="$spoolpending" TLANIA_INSTALLAMP_MARKER="$installamp" TLANIA_INSTALLAMP_ATTEMPTS="$attempts" \
         TLANIA_ADMIN_PASSWORDS="$tmp/bin/admin-passwords" \
-        TLANIA_FWCONFIG="$tmp/bin/fwconfig" TLANIA_FB_CLIENT="$tmp/bin/fb_client" TLANIA_IPTABLES_DB="$tmp/iptables.db" \
+        TLANIA_FWCONFIG="$tmp/bin/fwconfig" TLANIA_FB_CLIENT="$tmp/bin/fb_client" TLANIA_FB_CLIENT_TIMEOUT="${TLANIA_FB_CLIENT_TIMEOUT:-60}" TLANIA_IPTABLES_DB="$tmp/iptables.db" \
         TLANIA_AMPORTAL="$tmp/bin/amportal" bash "$script" "$@" 2>&1 < /dev/null)
     rc=$?
     log=$(cat "$tmp/log")
@@ -311,6 +312,13 @@ reset; touch "$fwpending"; FW_LOAD_RC=1 run
 reset; touch "$fwpending"; FB_CLIENT_RC=1 run
 [ "$rc" = 0 ] && [ ! -e "$fwpending" ] && grep -qx 'systemctl start fail2ban.service' <<< "$log" \
     && ok "fb_client fails: fail2ban started, firewall step done" || bad "fb_client fails: rc $rc $log"
+grep -q '^logger .*fb_client localnets failed' <<< "$log" && grep -q 'fb_client localnets failed' <<< "$out" \
+    && ok "fb_client fails: the failure is logged" || bad "fb_client fails: not logged: $out $log"
+# fb_client se cuelga: el primer arranque no espera más que TLANIA_FB_CLIENT_TIMEOUT
+reset; touch "$fwpending"; t0=$SECONDS; FB_CLIENT_SLEEP=30 TLANIA_FB_CLIENT_TIMEOUT=2 run
+[ "$rc" = 0 ] && [ $((SECONDS - t0)) -lt 20 ] && grep -qx 'systemctl start fail2ban.service' <<< "$log" \
+    && grep -q '^logger .*fb_client localnets failed' <<< "$log" \
+    && ok "fb_client hangs: stopped by the time limit, fail2ban started" || bad "fb_client hangs: rc $rc $((SECONDS - t0))s $log"
 # tlania-security sin fb_client: fail2ban arranca igual
 mv "$tmp/bin/fb_client" "$tmp/fb_client.off"; reset; touch "$fwpending"; run
 [ "$rc" = 0 ] && ! grep -q '^fb_client' <<< "$log" && grep -qx 'systemctl start fail2ban.service' <<< "$log" \
