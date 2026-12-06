@@ -94,13 +94,13 @@ php_cmds() { # archivo
     php -r '
         $t = token_get_all(file_get_contents($argv[1]));
         $calls = array("system", "exec", "passthru", "popen", "shell_exec", "proc_open");
-        // command lines built in a variable first ($passwordCheck = "echo ... | cracklib-check")
+        // Primero se reúnen las líneas de comando armadas en una variable (por ejemplo $passwordCheck = "echo ... | cracklib-check"), porque el comando real se ve al usarla.
         $vars = array();
         for ($i = 0; $i < count($t); $i++) {
             if (!is_array($t[$i]) || $t[$i][0] !== T_VARIABLE) continue;
             $j = $i + 1; while (is_array($t[$j] ?? null) && $t[$j][0] === T_WHITESPACE) $j++;
             if (($t[$j] ?? null) !== "=") continue;
-            // only a plain string expression: literals, variables, "." and double quotes
+            // Solo se aceptan expresiones de cadena simples (literales, variables, "." y comillas dobles); cualquier otra no se puede evaluar sin ejecutarla.
             $text = ""; $plain = TRUE;
             for ($j++; $j < count($t) && $t[$j] !== ";"; $j++) {
                 if (is_array($t[$j]) && $t[$j][0] === T_CONSTANT_ENCAPSED_STRING) $text .= substr($t[$j][1], 1, -1);
@@ -115,7 +115,7 @@ php_cmds() { # archivo
         }
         for ($i = 0; $i < count($t); $i++) {
             if (!is_array($t[$i]) || $t[$i][0] !== T_STRING || !in_array(strtolower($t[$i][1]), $calls)) continue;
-            // a declaration or a method ($db->exec(), PDO SQL) is not a program call
+            // Una declaración o un método ($db->exec(), SQL de PDO) no es una llamada a un programa externo, así que se omite.
             $k = $i - 1; while ($k > 0 && is_array($t[$k]) && $t[$k][0] === T_WHITESPACE) $k--;
             if (is_array($t[$k]) && in_array($t[$k][0], array(T_FUNCTION, T_OBJECT_OPERATOR, T_DOUBLE_COLON,
                 defined("T_NULLSAFE_OBJECT_OPERATOR") ? T_NULLSAFE_OBJECT_OPERATOR : -1))) continue;
@@ -130,9 +130,9 @@ php_cmds() { # archivo
                 elseif (is_array($t[$j]) && $t[$j][0] === T_VARIABLE) $text .= ($text === "" && isset($vars[$t[$j][1]])) ? $vars[$t[$j][1]] : " \$ARG ";
                 elseif ($v === "\"") $text .= " ";
             }
-            // first argument only (the command); proc_open(array(...)) keeps its first element
+            // Solo importa el primer argumento (el comando); en proc_open(array(...)) se toma su primer elemento.
             $arg = strtok($text, "\n");
-            // quoted arguments of the command (sed "s|a|b|", -rx "manager reload") are not pipelines
+            // Los argumentos entre comillas del comando (sed "s|a|b|", -rx "manager reload") no son tuberías, por lo que se descartan antes de buscarlas.
             $q = chr(34); $sq = chr(39); $arg = str_replace(chr(92).$q, $q, (string)$arg);
             $arg = preg_replace("/".$q."[^".$q."]*".$q."|".$sq."[^".$sq."]*".$sq."/", " ", $arg);
             foreach (preg_split("/\\|\\||&&|[|;]/", (string)$arg) as $part) {

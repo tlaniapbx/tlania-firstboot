@@ -74,13 +74,13 @@ cat > "$tmp/bin/admin-passwords" <<'EOF'
 #!/bin/bash
 echo "passwords $*" >> "$LOG"
 echo "env maria=${TLANIA_MARIADB_PASSWORD-<unset>} admin=${TLANIA_ADMIN_PASSWORD-<unset>}" >> "$LOG"
-# as action_installTlaniaPBX(): a successful install_amp removes /installamp; after 3 failures
-# (installamp-attempts) it is not run and the marker stays
+# Imita action_installTlaniaPBX(): si install_amp termina bien, se borra /installamp; tras 3 fallos
+# (installamp-attempts) ya no se ejecuta y el marcador permanece.
 n=$(cat "$TLANIA_INSTALLAMP_ATTEMPTS" 2>/dev/null); [ "${PW_RC:-0}" = 0 ] && [ "${n:-0}" -lt 3 ] && rm -f "$TLANIA_INSTALLAMP_MARKER"
-# SPOOL_FAIL=1: init sets the passwords but a spool script fails (spool-pending recorded);
-# --apply-spool (the retry) clears spool-pending when SPOOL_RC is 0, as record_spool_result()
-# SPOOL_NOMARK=1: the retry fails and spool-pending cannot be recorded (record_spool_result
-# returns FALSE): no marker, exit 1
+# SPOOL_FAIL=1: init asigna las contraseñas pero un script del spool falla (se registra spool-pending).
+# --apply-spool (el reintento) borra spool-pending cuando SPOOL_RC es 0, como lo hace record_spool_result().
+# SPOOL_NOMARK=1: el reintento falla y no se puede registrar spool-pending (record_spool_result
+# devuelve FALSE): no se crea el marcador y la salida es 1.
 if [ "${1:-}" = --apply-spool ]; then
     { [ "${SPOOL_RC:-0}" = 0 ] || [ -n "${SPOOL_NOMARK:-}" ]; } && rm -f "$TLANIA_FIRSTBOOT_SPOOL_PENDING"
     exit "${SPOOL_RC:-0}"
