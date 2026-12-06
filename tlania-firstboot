@@ -49,6 +49,7 @@ INSTALLAMP_MAX=3
 GUARD='inet tlania_firstboot_guard'
 ADMIN_PASSWORDS=${TLANIA_ADMIN_PASSWORDS:-/usr/bin/tlania-admin-passwords}
 FWCONFIG=${TLANIA_FWCONFIG:-/usr/share/tlania/privileged/fwconfig}
+FB_CLIENT=${TLANIA_FB_CLIENT:-/usr/share/tlania/privileged/fb_client}
 IPTABLES_DB=${TLANIA_IPTABLES_DB:-/var/www/db/iptables.db}
 AMPORTAL=${TLANIA_AMPORTAL:-/usr/sbin/amportal}
 
@@ -111,6 +112,10 @@ set_passwords() {
 }
 
 start_fail2ban() {
+    # la instalación corre sin red, así que el postinst de tlania-security no encuentra redes
+    # locales que agregar a las listas blancas: se agregan aquí, ya con la red arriba (SEG-005).
+    # Solo cambia las listas que siguen siendo las de fábrica; si fail2ban ya corre, lo recarga.
+    [ -x "$FB_CLIENT" ] && "$FB_CLIENT" localnets >/dev/null 2>&1
     # con el empaquetado fail2ban-firewalld de EL, fail2ban.service es PartOf=firewalld.service:
     # detener firewalld lo detiene también
     systemctl -q is-enabled fail2ban.service 2>/dev/null && systemctl start fail2ban.service >/dev/null 2>&1
