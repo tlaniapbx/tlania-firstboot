@@ -1144,6 +1144,124 @@ check($rc === 1 && strpos($sOut, 'already present') === FALSE,
 check(is_file("$fbE2e/init-steps") && strpos((string)@file_get_contents("$fbE2e/tlania.conf"), "mysqlrootpwd=Maria.Pw-1\n") !== FALSE,
     '--cli init resume: the step state is kept and the MariaDB password is not changed');
 
+// ------------- C-17: el secreto de AMI también llega a phpagi.conf y a asterisk.phpagiconf
+// Al cambiar la contraseña de administración, manager.conf, amportal.conf y
+// extensions_additional.conf recibían el nuevo secreto de AMI, pero /etc/asterisk/phpagi.conf
+// conservaba el anterior y la tabla asterisk.phpagiconf (de la que tlaniaPBX regenera
+// phpagi.conf en «Aplicar Cambios») también. Se ejecuta en un proceso hijo con las rutas de
+// /etc redirigidas al directorio temporal y una base MariaDB simulada que registra cada sentencia.
+$c17 = "$scratch/c17";
+mkdir($c17, 0700);
+$c17Files = array(
+    '/etc/asterisk/phpagi.conf' => "$c17/phpagi.conf",
+    '/etc/asterisk/manager.conf' => "$c17/manager.conf",
+    '/etc/amportal.conf' => "$c17/amportal.conf",
+    '/etc/asterisk/extensions_additional.conf' => "$c17/extensions_additional.conf",
+    '/usr/sbin/asterisk' => "$ctlOk",
+    '/var/lib/asterisk/bin/module_admin' => "$ctlOk",
+);
+file_put_contents("$scratch/ap-c17.php", str_replace(array_keys($c17Files), array_values($c17Files), $src));
+file_put_contents("$scratch/c17-db.php", '<?php
+class C17Sth {
+    private $q;
+    function __construct($q) { $this->q = $q; }
+    function execute($a = NULL) {
+        file_put_contents(getenv("C17_DBLOG"), json_encode(array($this->q, $a))."\n", FILE_APPEND);
+        return TRUE;
+    }
+    function fetchAll($m = NULL, $c = NULL) { return array(); }
+    function fetch($m = NULL) {
+        return array("N" => (getenv("C17_TABLES") === "absent" && strpos($this->q, "information_schema") !== FALSE) ? 0 : 1);
+    }
+    function closeCursor() { return TRUE; }
+}
+class C17Db {
+    function prepare($q) { return new C17Sth($q); }
+    function exec($q) { return 0; }
+}
+');
+$phpagiOther = "[phpagi]\ndebug=false\nerror_handler=true\nadmin=\"\"\nhostname=\"\"\ntempdir=\"/var/spool/asterisk/tmp/\"\n\n";
+$phpagiTail = "\n[fastagi]\nsetuid=true\nbasedir=\"/var/lib/asterisk/agi-bin/\"\n\n"
+    ."[festival]\ntext2wave=\"/usr/bin/text2wave\"\n";
+$phpagiConf = function ($sSecretLine) use ($phpagiOther, $phpagiTail) {
+    return $phpagiOther."[asmanager]\nserver=\"localhost\"\nport=\"5038\"\nusername=\"admin\"\n"
+        .$sSecretLine."\n".$phpagiTail;
+};
+$c17Reset = function () use ($c17, $phpagiConf) {
+    file_put_contents("$c17/phpagi.conf", $phpagiConf('secret="OldAmi.Pw_0"'));
+    chmod("$c17/phpagi.conf", 0640);
+    file_put_contents("$c17/manager.conf", "[general]\nenabled = yes\n\n[admin]\nsecret = OldAmi.Pw_0\nread = all\n");
+    chmod("$c17/manager.conf", 0640);
+    file_put_contents("$c17/amportal.conf", "AMPDBUSER=root\nAMPMGRPASS=OldAmi.Pw_0\nX=1\n");
+    file_put_contents("$c17/extensions_additional.conf", "[globals]\nAMPMGRPASS =OldAmi.Pw_0\n");
+};
+// Cambia la contraseña de AMI como lo hace el script (lista de la fase 1 + fase 2)
+$c17Change = function ($sPw, $sTables = 'present') use ($scratch) {
+    @unlink("$scratch/c17-db.log");
+    putenv("C17_DBLOG=$scratch/c17-db.log");
+    putenv("C17_TABLES=$sTables");
+    $r = run_fatal("$scratch/ap-c17.php", 'require "'.$scratch.'/c17-db.php"; $GLOBALS["g_cli_mode"] = TRUE;'
+        .' $u = phase1_mkarray_updates_passwd("x", "'.$sPw.'");'
+        .' $up = array("Asterisk Manager Interface password" => $u["Asterisk Manager Interface password"]);'
+        .' exit(phase2_cond_updates($up, new C17Db(), "'.$sPw.'") ? 0 : 1);');
+    $log = array_map(function ($l) { return json_decode($l, TRUE); },
+        array_filter(explode("\n", (string)@file_get_contents("$scratch/c17-db.log"))));
+    return array($r[0], $r[1], $r[2], $log);
+};
+$c17PhpagiUpdates = function ($log) {
+    return array_values(array_filter($log, function ($e) {
+        return preg_match('/^UPDATE\s+asterisk\.phpagiconf\s+SET\s+asman_secret\s*=\s*\?/i', $e[0]);
+    }));
+};
+
+$c17Reset();
+$inodeBefore = fileinode("$c17/phpagi.conf");
+list($rc, $sOut, $sErr, $log) = $c17Change('First.Ami_1');
+clearstatcache();
+check($rc === 0, "C-17: the AMI password change succeeds (exit $rc)");
+check(file_get_contents("$c17/phpagi.conf") === $phpagiConf('secret="First.Ami_1"'),
+    'C-17: phpagi.conf gets the new AMI secret and every other line is kept');
+check((fileperms("$c17/phpagi.conf") & 07777) === 0640 && fileowner("$c17/phpagi.conf") === posix_geteuid()
+    && fileinode("$c17/phpagi.conf") !== $inodeBefore,
+    'C-17: phpagi.conf is replaced atomically and keeps its mode and owner');
+$upd = $c17PhpagiUpdates($log);
+check(count($upd) === 1 && $upd[0][1] === array('First.Ami_1', 'admin')
+    && strpos($upd[0][0], 'First.Ami_1') === FALSE,
+    'C-17: asterisk.phpagiconf.asman_secret is updated with bound parameters for the admin AMI user');
+check(file_get_contents("$c17/manager.conf") === "[general]\nenabled = yes\n\n[admin]\nsecret = First.Ami_1\nread = all\n"
+    && file_get_contents("$c17/amportal.conf") === "AMPDBUSER=root\nAMPMGRPASS=First.Ami_1\nX=1\n"
+    && file_get_contents("$c17/extensions_additional.conf") === "[globals]\nAMPMGRPASS =First.Ami_1\n",
+    'C-17: manager.conf, amportal.conf and extensions_additional.conf change as before');
+check(strpos($sOut.$sErr, 'First.Ami_1') === FALSE, 'C-17: the new secret is not printed on stdout or stderr');
+
+// segundo cambio consecutivo: todos los archivos terminan con el mismo secreto, sin líneas duplicadas
+list($rc, $sOut, $sErr, $log) = $c17Change('Second.Ami_2');
+$all = '';
+foreach (array('phpagi.conf', 'manager.conf', 'amportal.conf', 'extensions_additional.conf') as $f)
+    $all .= file_get_contents("$c17/$f");
+check($rc === 0 && file_get_contents("$c17/phpagi.conf") === $phpagiConf('secret='.'"Second.Ami_2"')
+    && substr_count($all, 'Second.Ami_2') === 4 && strpos($all, 'First.Ami_1') === FALSE,
+    'C-17: after two consecutive changes every file holds the second secret exactly once');
+$upd = $c17PhpagiUpdates($log);
+check(count($upd) === 1 && $upd[0][1] === array('Second.Ami_2', 'admin'),
+    'C-17: the second change updates asterisk.phpagiconf again');
+check(strpos($sOut.$sErr, 'Second.Ami_2') === FALSE, 'C-17: the second secret is not printed either');
+
+// instalación nueva: sin phpagi.conf ni tabla phpagiconf el cambio sigue funcionando
+unlink("$c17/phpagi.conf");
+list($rc, $sOut, $sErr, $log) = $c17Change('Third.Ami_3', 'absent');
+clearstatcache();
+check($rc === 0 && !file_exists("$c17/phpagi.conf") && count($c17PhpagiUpdates($log)) === 0
+    && strpos(file_get_contents("$c17/manager.conf"), 'secret = Third.Ami_3') !== FALSE,
+    'C-17: a missing phpagi.conf and phpagiconf table are skipped (file not created, no UPDATE)');
+
+// phpagi.conf que usa otro usuario de AMI: su secreto no es el de admin y no se toca
+$other = $phpagiOther."[asmanager]\nserver=\"localhost\"\nport=\"5038\"\nusername=\"agiuser\"\nsecret=\"Agi.Own_9\"\n".$phpagiTail;
+file_put_contents("$c17/phpagi.conf", $other);
+list($rc, $sOut, $sErr, $log) = $c17Change('Fourth.Ami_4');
+check($rc === 0 && file_get_contents("$c17/phpagi.conf") === $other,
+    'C-17: phpagi.conf with a non-admin AMI user keeps its own secret');
+
 // ---------------------------------------------------------------- result
 if ($failures == 0) {
     rm_tree($scratch);
