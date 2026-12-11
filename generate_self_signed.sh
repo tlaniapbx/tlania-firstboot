@@ -16,7 +16,7 @@
 # - Estado de salida: 0 hecho, 1 no se creó el par, 2 datos de plataforma ilegibles, 3 el par se creó
 #   pero falló la habilitación del sitio o la recarga del servidor web (se nombra en stderr).
 # - extendedKeyUsage serverAuth,clientAuth (lo exige macOS para certificados autofirmados)
-#   y subjectAltName DNS:<nombre del host> (los navegadores ignoran el CN) van en la línea de comandos de openssl; el
+#   y subjectAltName DNS:<nombre del host>[,DNS:<nombre completo>] (los navegadores ignoran el CN) van en la línea de comandos de openssl; el
 #   openssl.cnf del sistema solo se lee (v3_req), nunca se edita.
 set -u
 
@@ -57,11 +57,19 @@ FQDN=$(hostname)
 if [ -z "${FQDN}" ] || [ ${#FQDN} -gt 59 ]; then
    FQDN=localhost.localdomain
 fi
+# Apache usa como nombre del servidor el nombre completo del resolvedor (hostname -f, p. ej.
+# tlania.localdomain); si el certificado solo nombra el corto, avisa AH01909 en cada arranque.
+# El subjectAltName nombra los dos (el completo solo si es válido y distinto del corto).
+SAN="DNS:${FQDN}"
+FULL=$(hostname -f 2>/dev/null) || FULL=
+if [ -n "${FULL}" ] && [ ${#FULL} -le 59 ] && [ "${FULL}" != "${FQDN}" ]; then
+   SAN="${SAN},DNS:${FULL}"
+fi
 
 openssl genrsa -out "$tmpkey" 2048 2>/dev/null || fail
 { chgrp "$KEY_GROUP" "$tmpkey" && chmod 0640 "$tmpkey"; } || fail
 openssl req -new -key "$tmpkey" -x509 -sha256 -days 824 -set_serial $RANDOM -extensions v3_req \
-    -addext 'extendedKeyUsage = serverAuth,clientAuth' -addext "subjectAltName = DNS:${FQDN}" \
+    -addext 'extendedKeyUsage = serverAuth,clientAuth' -addext "subjectAltName = ${SAN}" \
     -out "$tmpcrt" 2>/dev/null << EOF || fail
 --
 SomeState

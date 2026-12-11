@@ -74,13 +74,13 @@ cat > "$tmp/bin/admin-passwords" <<'EOF'
 #!/bin/bash
 echo "passwords $*" >> "$LOG"
 echo "env maria=${TLANIA_MARIADB_PASSWORD-<unset>} admin=${TLANIA_ADMIN_PASSWORD-<unset>}" >> "$LOG"
-# as action_installTlaniaPBX(): a successful install_amp removes /installamp; after 3 failures
-# (installamp-attempts) it is not run and the marker stays
+# Imita action_installTlaniaPBX(): si install_amp termina bien, se borra /installamp; tras 3 fallos
+# (installamp-attempts) ya no se ejecuta y el marcador permanece.
 n=$(cat "$TLANIA_INSTALLAMP_ATTEMPTS" 2>/dev/null); [ "${PW_RC:-0}" = 0 ] && [ "${n:-0}" -lt 3 ] && rm -f "$TLANIA_INSTALLAMP_MARKER"
-# SPOOL_FAIL=1: init sets the passwords but a spool script fails (spool-pending recorded);
-# --apply-spool (the retry) clears spool-pending when SPOOL_RC is 0, as record_spool_result()
-# SPOOL_NOMARK=1: the retry fails and spool-pending cannot be recorded (record_spool_result
-# returns FALSE): no marker, exit 1
+# SPOOL_FAIL=1: init asigna las contraseñas pero un script del spool falla (se registra spool-pending).
+# --apply-spool (el reintento) borra spool-pending cuando SPOOL_RC es 0, como lo hace record_spool_result().
+# SPOOL_NOMARK=1: el reintento falla y no se puede registrar spool-pending (record_spool_result
+# devuelve FALSE): no se crea el marcador y la salida es 1.
 if [ "${1:-}" = --apply-spool ]; then
     { [ "${SPOOL_RC:-0}" = 0 ] || [ -n "${SPOOL_NOMARK:-}" ]; } && rm -f "$TLANIA_FIRSTBOOT_SPOOL_PENDING"
     exit "${SPOOL_RC:-0}"
@@ -98,6 +98,13 @@ case $1 in
     --load) rc=${FW_LOAD_RC:-0}; [ "$rc" = 0 ] && [ -z "${FW_LOAD_INACTIVE:-}" ] && touch "$FW_STATE"; exit "$rc" ;;
 esac
 exit 0
+EOF
+# fb_client (tlania-security): registra argv; FB_CLIENT_RC lo hace fallar
+cat > "$tmp/bin/fb_client" <<'EOF'
+#!/bin/bash
+echo "fb_client $*" >> "$LOG"
+[ -n "$FB_CLIENT_SLEEP" ] && sleep "$FB_CLIENT_SLEEP"
+exit "${FB_CLIENT_RC:-0}"
 EOF
 # nft: registra argv y, para "-f -", la primera tabla del conjunto de reglas leído por stdin; NFT_RC lo hace fallar
 cat > "$tmp/bin/nft" <<'EOF'
@@ -129,7 +136,7 @@ run() { # [argumentos de tlania-firstboot]
         TLANIA_FIRSTBOOT_PENDING="$pending" TLANIA_FIRSTBOOT_FW_PENDING="$fwpending" \
         TLANIA_FIRSTBOOT_SPOOL_PENDING="$spoolpending" TLANIA_INSTALLAMP_MARKER="$installamp" TLANIA_INSTALLAMP_ATTEMPTS="$attempts" \
         TLANIA_ADMIN_PASSWORDS="$tmp/bin/admin-passwords" \
-        TLANIA_FWCONFIG="$tmp/bin/fwconfig" TLANIA_IPTABLES_DB="$tmp/iptables.db" \
+        TLANIA_FWCONFIG="$tmp/bin/fwconfig" TLANIA_FB_CLIENT="$tmp/bin/fb_client" TLANIA_FB_CLIENT_TIMEOUT="${TLANIA_FB_CLIENT_TIMEOUT:-60}" TLANIA_IPTABLES_DB="$tmp/iptables.db" \
         TLANIA_AMPORTAL="$tmp/bin/amportal" bash "$script" "$@" 2>&1 < /dev/null)
     rc=$?
     log=$(cat "$tmp/log")
@@ -286,6 +293,37 @@ reset; touch "$fwpending"; FW_LOAD_RC=1 run
 [ "$rc" != 0 ] && [ -e "$fwpending" ] && ok "no firewalld, failed load: retried on the next boot" || bad "no firewalld, failed load: rc $rc"
 grep -qx 'nft delete table inet tlania_firstboot_guard' <<< "$log" && ok "no firewalld, failed load: no lockout (guard removed)" \
     || bad "no firewalld, failed load: guard left: $log"
+
+# 6g. la instalación corre sin red y el postinst de tlania-security no encuentra redes locales: el primer
+#     arranque, ya con la red arriba, agrega las redes locales a las listas blancas de fail2ban
+#     (fb_client localnets) antes de arrancarlo, tanto si las reglas se cargan como si fallan (SEG-005)
+fb_order() { # <descripción>
+    local c s
+    c=$(line_no 'fb_client localnets'); s=$(line_no 'systemctl start fail2ban.service')
+    [ -n "$c" ] && [ -n "$s" ] && [ "$c" -lt "$s" ] && ok "$1: fb_client localnets before fail2ban starts" \
+        || bad "$1: localnets/fail2ban order:
+$log"
+}
+reset; touch "$fwpending"; run
+[ "$rc" = 0 ] && fb_order "rules loaded" || bad "rules loaded: rc $rc"
+reset; touch "$fwpending"; FW_LOAD_RC=1 run
+[ "$rc" != 0 ] && fb_order "failed load" || bad "failed load: rc $rc"
+# fb_client falla: fail2ban arranca igual y el resultado del paso no cambia
+reset; touch "$fwpending"; FB_CLIENT_RC=1 run
+[ "$rc" = 0 ] && [ ! -e "$fwpending" ] && grep -qx 'systemctl start fail2ban.service' <<< "$log" \
+    && ok "fb_client fails: fail2ban started, firewall step done" || bad "fb_client fails: rc $rc $log"
+grep -q '^logger .*fb_client localnets failed' <<< "$log" && grep -q 'fb_client localnets failed' <<< "$out" \
+    && ok "fb_client fails: the failure is logged" || bad "fb_client fails: not logged: $out $log"
+# fb_client se cuelga: el primer arranque no espera más que TLANIA_FB_CLIENT_TIMEOUT
+reset; touch "$fwpending"; t0=$SECONDS; FB_CLIENT_SLEEP=30 TLANIA_FB_CLIENT_TIMEOUT=2 run
+[ "$rc" = 0 ] && [ $((SECONDS - t0)) -lt 20 ] && grep -qx 'systemctl start fail2ban.service' <<< "$log" \
+    && grep -q '^logger .*fb_client localnets failed' <<< "$log" \
+    && ok "fb_client hangs: stopped by the time limit, fail2ban started" || bad "fb_client hangs: rc $rc $((SECONDS - t0))s $log"
+# tlania-security sin fb_client: fail2ban arranca igual
+mv "$tmp/bin/fb_client" "$tmp/fb_client.off"; reset; touch "$fwpending"; run
+[ "$rc" = 0 ] && ! grep -q '^fb_client' <<< "$log" && grep -qx 'systemctl start fail2ban.service' <<< "$log" \
+    && ok "no fb_client: fail2ban started" || bad "no fb_client: rc $rc $log"
+mv "$tmp/fb_client.off" "$tmp/bin/fb_client"
 
 # 7. firewall ya activo: no se recarga
 reset; touch "$pending"; FW_ACTIVE_RC=0 run

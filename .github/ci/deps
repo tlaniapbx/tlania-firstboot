@@ -1,5 +1,5 @@
-# packages the tests need (the package itself brings php, sqlite3, openssl, MariaDB)
-shellcheck      # tests/deb_package_test.sh (maintainer scripts)
-systemd         # systemd-analyze verify in tests/firstboot_unit_test.sh
-jq              # tests/depends_test.sh (shfmt JSON syntax tree)
-shfmt           # tests/depends_test.sh (commands of the shell scripts)
+# paquetes que necesitan las pruebas (el paquete ya trae php, sqlite3, openssl y MariaDB)
+shellcheck      # tests/deb_package_test.sh (scripts del mantenedor)
+systemd         # systemd-analyze verify en tests/firstboot_unit_test.sh
+jq              # tests/depends_test.sh (árbol sintáctico de shfmt en JSON)
+shfmt           # tests/depends_test.sh (comandos de los scripts de shell)

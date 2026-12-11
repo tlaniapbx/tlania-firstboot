@@ -76,7 +76,8 @@ for c in systemctl chgrp chown a2ensite; do
 done
 # getent group ssl-cert: NO_SSLCERT=1 simula un sistema sin el grupo
 printf '#!/bin/bash\necho "getent $*" >> "$LOG"\n[ -n "${NO_SSLCERT:-}" ] && exit 2\necho "$2:x:102:"\n' > "$tmp/bin/getent"
-printf '#!/bin/bash\nprintf "%%s\\n" "${HOSTNAME_STUB-pbx.example.test}"\n' > "$tmp/bin/hostname"
+# hostname: nombre corto; hostname -f: nombre completo del resolvedor (FQDN_STUB, por omisión el mismo)
+printf '#!/bin/bash\nif [ "${1-}" = -f ]; then printf "%%s\\n" "${FQDN_STUB-${HOSTNAME_STUB-pbx.example.test}}"; exit "${FQDN_RC:-0}"; fi\nprintf "%%s\\n" "${HOSTNAME_STUB-pbx.example.test}"\n' > "$tmp/bin/hostname"
 chmod +x "$tmp/bin/"*
 
 run() { # [VAR=valor ...] se pasan en el entorno
@@ -195,6 +196,28 @@ PF=$tmp/platform-nokey.conf run
 [ "$rc" = 2 ] && grep -q "file.tls_key" <<< "$out" && ok "missing layer key: exit 2, key named" || bad "missing key: rc $rc $out"
 [ -z "$(find "$fr" -type f 2>/dev/null)" ] && ! grep -q '^systemctl' <<< "$log" && ok "missing layer key: nothing written or restarted" \
     || bad "missing key: $log"
+
+# 4b. QA-011: Apache toma como nombre del servidor el nombre completo (hostname -f, p. ej. tlania.localdomain);
+#     con el nombre corto solo en el certificado avisa AH01909 en cada arranque. El certificado nombra los dos.
+rm -rf "${fr:?}/etc"
+run HOSTNAME_STUB=tlania FQDN_STUB=tlania.localdomain
+txt=$(openssl x509 -in "$crt" -noout -text 2>/dev/null)
+san=$(grep -A1 'X509v3 Subject Alternative Name' <<< "$txt" | tail -1)
+grep -q 'DNS:tlania.localdomain' <<< "$san" && ok "subjectAltName names the full host name (Apache server name)" || bad "no FQDN in SAN: $san"
+grep -qE 'DNS:tlania(,|$)' <<< "$san" && ok "subjectAltName keeps the short host name" || bad "no short name in SAN: $san"
+grep -q 'CN *= *tlania,' <<< "$(openssl x509 -in "$crt" -noout -subject 2>/dev/null)" && ok "CN is still the short host name" \
+    || bad "subject: $(openssl x509 -in "$crt" -noout -subject 2>/dev/null)"
+# hostname -f falla, devuelve lo mismo, vacío o demasiado largo: solo el nombre corto, sin entradas repetidas
+for f in tlania "" "$(printf 'h%.0s' $(seq 60)).x"; do
+    rm -rf "${fr:?}/etc"
+    run HOSTNAME_STUB=tlania FQDN_STUB="$f"
+    san=$(openssl x509 -in "$crt" -noout -text 2>/dev/null | grep -A1 'X509v3 Subject Alternative Name' | tail -1)
+    [ "$(tr -d ' ' <<< "$san")" = "DNS:tlania" ] && ok "full name of ${#f} characters: SAN is DNS:tlania only" || bad "full name ${#f}: SAN $san"
+done
+rm -rf "${fr:?}/etc"
+run HOSTNAME_STUB=tlania FQDN_STUB=tlania.localdomain FQDN_RC=1
+san=$(openssl x509 -in "$crt" -noout -text 2>/dev/null | grep -A1 'X509v3 Subject Alternative Name' | tail -1)
+[ "$rc" = 0 ] && [ "$(tr -d ' ' <<< "$san")" = "DNS:tlania" ] && ok "hostname -f failing: SAN is DNS:tlania only" || bad "hostname -f failing: rc $rc SAN $san"
 
 # 5. comportamiento anterior conservado: un nombre de host vacío o demasiado largo da CN=localhost.localdomain
 for h in "" "$(printf 'h%.0s' $(seq 60))"; do
