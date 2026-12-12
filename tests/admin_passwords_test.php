@@ -132,6 +132,23 @@ if (strpos($src, 'TLANIA_HELPER_NO_MAIN') !== FALSE) {
     eval($body);
 }
 
+// ---------------------------------------------------------------- weak password warning
+// Ventana «Warning» de contraseña débil: el motivo de cracklib-check ya traducido puede terminar en
+// punto («Está basada en una palabra del diccionario escrita al revés.»); no se agrega un segundo punto.
+if (function_exists('weak_password_warning')) {
+    $sWarn = weak_password_warning('Está basada en una palabra del diccionario escrita al revés.');
+    check($sWarn === 'Password Check: Está basada en una palabra del diccionario escrita al revés. Continue anyway?',
+        'weak password warning: a reason that already ends in a period gets no second period');
+    $sWarn = weak_password_warning('it is based on a dictionary word');
+    check($sWarn === 'Password Check: it is based on a dictionary word. Continue anyway?',
+        'weak password warning: a reason without a final period still gets one');
+} else {
+    check(FALSE, 'weak password warning: weak_password_warning() is defined');
+}
+$webBody = preg_match('/function tlania_prompt_web_passwd\(\$bRestart\)\s*\{(.*?)\n\}/s', $src, $m) ? $m[1] : '';
+check(preg_match('/dialog_yesno\(\s*\'Warning\',\s*weak_password_warning\(/', $webBody) === 1,
+    'weak password warning: the admin password prompt builds its Warning text with weak_password_warning()');
+
 $scratch = make_scratch();
 $bin = "$scratch/bin";
 $binMysqlOnly = "$scratch/bin-mysql-only";
