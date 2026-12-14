@@ -103,7 +103,7 @@ check "rule 3: no lock file in /run/lock" '! grep -rq "/run/lock" "$T/ctl" "$T/r
 check "rule 4: no conffile (nothing a helper edits is a dpkg conffile)" '[ ! -s "$T/ctl/conffiles" ]'
 check "rule 1: postinst queues into the spool only when it is root-owned, and replaces the target" \
     'grep -q "stat -c %u \"\$spool\"" "$T/ctl/postinst" && grep -q "rm -f \"\$spool/" "$T/ctl/postinst"'
-check "F5: postinst queues the compat SQL only while the first boot is pending" \
+check "postinst queues the compat SQL only while the first boot is pending" \
     'grep -B1 "queue_compat_sql$" "$T/ctl/postinst" | grep -q "\$state/pending"'
 check "postinst handles configure, triggered and abort-*" \
     'grep -q "configure)" "$T/ctl/postinst" && grep -qE "abort-upgrade\|abort-remove\|abort-deconfigure\|triggered" "$T/ctl/postinst"'

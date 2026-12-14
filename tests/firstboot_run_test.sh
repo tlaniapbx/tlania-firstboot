@@ -296,7 +296,7 @@ grep -qx 'nft delete table inet tlania_firstboot_guard' <<< "$log" && ok "no fir
 
 # 6g. la instalación corre sin red y el postinst de tlania-security no encuentra redes locales: el primer
 #     arranque, ya con la red arriba, agrega las redes locales a las listas blancas de fail2ban
-#     (fb_client localnets) antes de arrancarlo, tanto si las reglas se cargan como si fallan (SEG-005)
+#     (fb_client localnets) antes de arrancarlo, tanto si las reglas se cargan como si fallan
 fb_order() { # <descripción>
     local c s
     c=$(line_no 'fb_client localnets'); s=$(line_no 'systemctl start fail2ban.service')

@@ -197,7 +197,7 @@ PF=$tmp/platform-nokey.conf run
 [ -z "$(find "$fr" -type f 2>/dev/null)" ] && ! grep -q '^systemctl' <<< "$log" && ok "missing layer key: nothing written or restarted" \
     || bad "missing key: $log"
 
-# 4b. QA-011: Apache toma como nombre del servidor el nombre completo (hostname -f, p. ej. tlania.localdomain);
+# 4b. Apache toma como nombre del servidor el nombre completo (hostname -f, p. ej. tlania.localdomain);
 #     con el nombre corto solo en el certificado avisa AH01909 en cada arranque. El certificado nombra los dos.
 rm -rf "${fr:?}/etc"
 run HOSTNAME_STUB=tlania FQDN_STUB=tlania.localdomain

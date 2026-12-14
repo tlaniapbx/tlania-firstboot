@@ -173,7 +173,7 @@ fi
 out=$(dpkg -i "$T/up.deb" 2>&1); rc=$?
 if cdb_missing; then
     # solo el primer arranque aplica el spool; un sistema configurado nunca encola
-    check "configured system without asteriskcdrdb: compat SQL not queued, applied or reported (F5)" \
+    check "configured system without asteriskcdrdb: compat SQL not queued, applied or reported" \
         '[ ! -e "$sql" ] && grep -qE "compat grants of asteriskuser (applied|were not applied)" <<< "$out"'
 fi
 [ -f "$T/queued.sql" ] && mv "$T/queued.sql" "$sql"
